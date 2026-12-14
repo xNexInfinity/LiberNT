@@ -51,6 +51,20 @@ CountEntry(const LHCATALOG_ENTRY *Entry, PVOID Context)
     return TRUE;
 }
 
+typedef struct _WATCH_SIZE_CONTEXT {
+    DWORD Count;
+    ULONGLONG Size;
+} WATCH_SIZE_CONTEXT;
+
+static BOOL CALLBACK
+CaptureEntrySize(const LHCATALOG_ENTRY *Entry, PVOID Parameter)
+{
+    WATCH_SIZE_CONTEXT *Context = (WATCH_SIZE_CONTEXT *)Parameter;
+    ++Context->Count;
+    Context->Size = Entry->Size;
+    return TRUE;
+}
+
 static BOOL CALLBACK
 StopAfterOne(const LHCATALOG_ENTRY *Entry, PVOID Context)
 {
@@ -75,7 +89,8 @@ func_longhorncatalog(void)
     PFN_WATCH_DIRECTORY WatchDirectory;
     WATCH_TEST_CONTEXT WatchContext;
     HANDLE WatchThread = NULL, StopEvent = NULL;
-    WCHAR WatchFile[MAX_PATH];
+    WCHAR WatchFile[MAX_PATH], RenamedWatchFile[MAX_PATH];
+    WATCH_SIZE_CONTEXT WatchSize;
     WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], WorkDir[MAX_PATH], FilePath[MAX_PATH];
     WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH], BadStorePath[MAX_PATH];
     HANDLE File;
