@@ -1,0 +1,153 @@
+#define LHCATALOG_BUILD
+#include <windows.h>
+#include "catalog.h"
+
+#define LH_STORE_MAGIC 0x43484C4CUL
+#define LH_RECORD_MAGIC 0x52484C43UL
+#define LH_STORE_VERSION 1UL
+
+typedef struct _LH_STORE_HEADER {
+    DWORD Magic;
+    DWORD Version;
+    DWORD HeaderSize;
+} LH_STORE_HEADER;
+
+typedef struct _LH_STORE_RECORD {
+    DWORD Magic;
+    DWORD RecordSize;
+    LHCATALOG_ENTRY Entry;
+} LH_STORE_RECORD;
+
+static BOOL
+LhReadExact(HANDLE File, PVOID Buffer, DWORD Length, LPDWORD TotalRead)
+{
+    DWORD Total = 0, Part;
+    while (Total < Length) {
+        if (!ReadFile(File, (PBYTE)Buffer + Total, Length - Total, &Part, NULL))
+            return FALSE;
+        if (!Part) break;
+        Total += Part;
+    }
+    if (TotalRead) *TotalRead = Total;
+    return Total == Length;
+}
+
+static BOOL
+LhWriteExact(HANDLE File, const VOID *Buffer, DWORD Length)
+{
+    DWORD Total = 0, Part;
+    while (Total < Length) {
+        if (!WriteFile(File, (const BYTE *)Buffer + Total, Length - Total, &Part, NULL))
+            return FALSE;
+        if (!Part) { SetLastError(ERROR_WRITE_FAULT); return FALSE; }
+        Total += Part;
+    }
+    return TRUE;
+}
+
+static BOOL
+LhCheckStore(HANDLE File, BOOL Create)
+{
+    LARGE_INTEGER Size;
+    LH_STORE_HEADER Header;
+
+    if (!GetFileSizeEx(File, &Size)) return FALSE;
+    if (Size.QuadPart == 0) {
+        if (!Create) { SetLastError(ERROR_FILE_INVALID); return FALSE; }
+        Header.Magic = LH_STORE_MAGIC;
+        Header.Version = LH_STORE_VERSION;
+        Header.HeaderSize = sizeof(Header);
+        return LhWriteExact(File, &Header, sizeof(Header)) && FlushFileBuffers(File);
+    }
+
+    if (Size.QuadPart < sizeof(Header) ||
+        !LhReadExact(File, &Header, sizeof(Header), NULL)) {
+        SetLastError(ERROR_FILE_INVALID);
+        return FALSE;
+    }
+    if (Header.Magic != LH_STORE_MAGIC ||
+        Header.Version != LH_STORE_VERSION ||
+        Header.HeaderSize != sizeof(Header)) {
+        SetLastError(ERROR_REVISION_MISMATCH);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL WINAPI
+LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
+{
+    HANDLE File;
+    LARGE_INTEGER End;
+    LH_STORE_RECORD Record;
+    BOOL Result;
+
+    if (!StorePath || !Entry || !StorePath[0]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    File = CreateFileW(StorePath, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                       OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (File == INVALID_HANDLE_VALUE) return FALSE;
+
+    Result = LhCheckStore(File, TRUE);
+    if (Result) {
+        End.QuadPart = 0;
+        Result = SetFilePointerEx(File, End, NULL, FILE_END);
+    }
+    if (Result) {
+        Record.Magic = LH_RECORD_MAGIC;
+        Record.RecordSize = sizeof(Record);
+        CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
+        Result = LhWriteExact(File, &Record, sizeof(Record)) && FlushFileBuffers(File);
+    }
+
+    CloseHandle(File);
+    return Result;
+}
+
+DWORD WINAPI
+LhCatalogEnumerateStore(
+    LPCWSTR StorePath,
+    LHCATALOG_ENUM_CALLBACK Callback,
+    PVOID Context)
+{
+    HANDLE File;
+    LH_STORE_RECORD Record;
+    DWORD Read, Count = 0;
+
+    if (!StorePath || !Callback || !StorePath[0]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return (DWORD)-1;
+    }
+
+    File = CreateFileW(StorePath, GENERIC_READ, FILE_SHARE_READ, NULL,
+                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (File == INVALID_HANDLE_VALUE) return (DWORD)-1;
+
+    if (!LhCheckStore(File, FALSE)) {
+        CloseHandle(File);
+        return (DWORD)-1;
+    }
+
+    for (;;) {
+        if (!LhReadExact(File, &Record, sizeof(Record), &Read)) {
+            if (Read == 0) break;
+            SetLastError(ERROR_FILE_INVALID);
+            Count = (DWORD)-1;
+            break;
+        }
+        if (Record.Magic != LH_RECORD_MAGIC ||
+            Record.RecordSize != sizeof(Record)) {
+            SetLastError(ERROR_FILE_INVALID);
+            Count = (DWORD)-1;
+            break;
+        }
+        ++Count;
+        if (!Callback(&Record.Entry, Context)) break;
+    }
+
+    CloseHandle(File);
+    return Count;
+}
