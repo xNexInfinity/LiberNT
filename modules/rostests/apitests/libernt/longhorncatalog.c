@@ -166,11 +166,11 @@ func_longhorncatalog(void)
         goto Cleanup;
 
     lstrcpynW(SubDir, WorkDir, MAX_PATH);
-    if (lstrlenW(SubDir) + lstrlenW(L"\\nested") >= MAX_PATH) {
+    if (lstrlenW(SubDir) + lstrlenW(L"\nested") >= MAX_PATH) {
         ok(FALSE, "Nested directory path is too long\n");
         goto Cleanup;
     }
-    lstrcatW(SubDir, L"\\nested");
+    lstrcatW(SubDir, L"\nested");
     HaveSubDir = CreateDirectoryW(SubDir, NULL);
     ok(HaveSubDir, "Could not create nested test directory\n");
     if (!HaveSubDir)
@@ -314,15 +314,15 @@ func_longhorncatalog(void)
                         break;
                     Sleep(100);
                 }
-                ok(SearchCount == 1, "Watcher did not index newly created file\\n");
+                ok(SearchCount == 1, "Watcher did not index newly created file\n");
 
                 File = CreateFileW(WatchFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                                    FILE_ATTRIBUTE_NORMAL, NULL);
-                ok(File != INVALID_HANDLE_VALUE, "Could not reopen watcher test file\\n");
+                ok(File != INVALID_HANDLE_VALUE, "Could not reopen watcher test file\n");
                 if (File != INVALID_HANDLE_VALUE) {
                     Written = 0;
                     ok(WriteFile(File, "modified-data", 13, &Written, NULL) && Written == 13,
-                       "Could not modify watcher test file\\n");
+                       "Could not modify watcher test file\n");
                     CloseHandle(File);
                 }
                 for (Indexed = 0; Indexed < 50; ++Indexed) {
@@ -333,11 +333,11 @@ func_longhorncatalog(void)
                     Sleep(100);
                 }
                 ok(WatchSize.Count == 1 && WatchSize.Size == 13,
-                   "Watcher did not refresh modified file metadata\\n");
+                   "Watcher did not refresh modified file metadata\n");
 
                 lstrcpynW(RenamedWatchFile, WorkDir, MAX_PATH);
-                if (lstrlenW(RenamedWatchFile) + lstrlenW(L"\\\\watch-renamed.tmp") < MAX_PATH) {
-                    lstrcatW(RenamedWatchFile, L"\\\\watch-renamed.tmp");
+                if (lstrlenW(RenamedWatchFile) + lstrlenW(L"\\watch-renamed.tmp") < MAX_PATH) {
+                    lstrcatW(RenamedWatchFile, L"\\watch-renamed.tmp");
                     if (MoveFileW(WatchFile, RenamedWatchFile)) {
                         HaveWatchFile = FALSE;
                         HaveRenamedWatchFile = TRUE;
@@ -347,7 +347,7 @@ func_longhorncatalog(void)
                             if (SearchCount == 1) break;
                             Sleep(100);
                         }
-                        ok(SearchCount == 1, "Watcher did not index renamed file\\n");
+                        ok(SearchCount == 1, "Watcher did not index renamed file\n");
                         if (DeleteFileW(RenamedWatchFile)) {
                             HaveRenamedWatchFile = FALSE;
                             for (Indexed = 0; Indexed < 50; ++Indexed) {
@@ -356,15 +356,15 @@ func_longhorncatalog(void)
                                 if (SearchCount == 0) break;
                                 Sleep(100);
                             }
-                            ok(SearchCount == 0, "Watcher did not remove renamed file\\n");
+                            ok(SearchCount == 0, "Watcher did not remove renamed file\n");
                         } else {
-                            ok(FALSE, "Could not delete renamed watcher file\\n");
+                            ok(FALSE, "Could not delete renamed watcher file\n");
                         }
                     } else {
-                        ok(FALSE, "Could not rename watcher test file\\n");
+                        ok(FALSE, "Could not rename watcher test file\n");
                     }
                 } else {
-                    ok(FALSE, "Renamed watcher path too long\\n");
+                    ok(FALSE, "Renamed watcher path too long\n");
                 }
             }
         } else {
@@ -384,7 +384,7 @@ Cleanup:
         if (WaitForSingleObject(WatchThread, 5000) == WAIT_OBJECT_0)
             CloseHandle(WatchThread);
         else
-            skip("Watcher thread did not exit during cleanup; leaving its handle open\\n");
+            skip("Watcher thread did not exit during cleanup; leaving its handle open\n");
     }
     if (StopEvent) CloseHandle(StopEvent);
     if (HaveWatchFile) DeleteFileW(WatchFile);
