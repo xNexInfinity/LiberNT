@@ -16,7 +16,7 @@ static BOOL CALLBACK
 LhIndexEntry(const LHCATALOG_ENTRY *Entry, PVOID Parameter)
 {
     LH_INDEX_CONTEXT *Context = (LH_INDEX_CONTEXT *)Parameter;
-    if (!LhCatalogStoreAppend(Context->StorePath, Entry)) {
+    if (!LhCatalogStoreUpsert(Context->StorePath, Entry)) {
         Context->Error = GetLastError();
         return FALSE;
     }
