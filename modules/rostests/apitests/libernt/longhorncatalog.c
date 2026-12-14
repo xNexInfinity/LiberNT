@@ -63,8 +63,10 @@ func_longhorncatalog(void)
     if (PathLength == 0 || PathLength >= MAX_PATH)
         goto Cleanup;
 
-    ok(GetTempFileNameW(TempPath, L"lhc", 0, StorePath) != 0,
-       "Could not create temporary store path\n");
+    if (!GetTempFileNameW(TempPath, L"lhc", 0, StorePath)) {
+        ok(FALSE, "Could not create temporary store path\n");
+        goto Cleanup;
+    }
     if (GetFileAttributesW(StorePath) != INVALID_FILE_ATTRIBUTES) {
         DeleteFileW(StorePath);
         HaveStore = TRUE;
@@ -73,8 +75,10 @@ func_longhorncatalog(void)
     if (!HaveStore)
         goto Cleanup;
 
-    ok(GetTempFileNameW(TempPath, L"lhf", 0, FilePath) != 0,
-       "Could not create temporary data file\n");
+    if (!GetTempFileNameW(TempPath, L"lhf", 0, FilePath)) {
+        ok(FALSE, "Could not create temporary data file\n");
+        goto Cleanup;
+    }
     if (GetFileAttributesW(FilePath) == INVALID_FILE_ATTRIBUTES)
         goto Cleanup;
     HaveFile = TRUE;
@@ -91,11 +95,13 @@ func_longhorncatalog(void)
     if (Written != 12)
         goto Cleanup;
 
-    ok(GetEntry(FilePath, &Entry), "LhCatalogGetEntry failed: %lu\n", GetLastError());
-    if (Entry.Size != 12) {
-        ok(FALSE, "Expected 12 bytes, got %I64u\n", Entry.Size);
+    if (!GetEntry(FilePath, &Entry)) {
+        ok(FALSE, "LhCatalogGetEntry failed: %lu\n", GetLastError());
         goto Cleanup;
     }
+    ok(Entry.Size == 12, "Expected 12 bytes, got %I64u\n", Entry.Size);
+    if (Entry.Size != 12)
+        goto Cleanup;
 
     ok(StoreAppend(StorePath, &Entry), "First append failed: %lu\n", GetLastError());
     ok(StoreAppend(StorePath, &Entry), "Second append failed: %lu\n", GetLastError());
@@ -105,7 +111,7 @@ func_longhorncatalog(void)
 
     ok(EnumerateDirectory(TempPath, CountEntry, &DirectoryCount) != (DWORD)-1,
        "Directory enumeration failed: %lu\n", GetLastError());
-    ok(DirectoryCount >= 1, "Expected at least the test file in directory enumeration\n");
+    ok(DirectoryCount >= 1, "Expected at least one entry in temporary directory\n");
 
 Cleanup:
     if (HaveFile)
