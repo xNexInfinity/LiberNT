@@ -24,6 +24,7 @@ static HANDLE
 LhAcquireStoreLock(LPCWSTR StorePath)
 {
     WCHAR FullPath[MAX_PATH], MutexName[64];
+    static const WCHAR HexDigits[] = L"0123456789ABCDEF";
     DWORD Length, Index, Hash = 2166136261UL;
     HANDLE Mutex;
     DWORD WaitResult;
@@ -40,7 +41,14 @@ LhAcquireStoreLock(LPCWSTR StorePath)
         Hash ^= (BYTE)(FullPath[Index] >> 8);
         Hash *= 16777619UL;
     }
-    wsprintfW(MutexName, L"Local\\LiberNT.LonghornCatalog.%08lX", Hash);
+    lstrcpyW(MutexName, L"Local\\LiberNT.LonghornCatalog.");
+    Index = (DWORD)lstrlenW(MutexName);
+    {
+        DWORD Digit;
+        for (Digit = 0; Digit < 8; ++Digit)
+            MutexName[Index + Digit] = HexDigits[(Hash >> ((7 - Digit) * 4)) & 0xF];
+        MutexName[Index + 8] = UNICODE_NULL;
+    }
     Mutex = CreateMutexW(NULL, FALSE, MutexName);
     if (!Mutex)
         return NULL;
@@ -315,11 +323,21 @@ Cleanup:
 BOOL WINAPI
 LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
 {
-    if (!Entry) {
+    LHCATALOG_ENTRY CanonicalEntry;
+    DWORD Length;
+    if (!Entry || !LhValidEntry(Entry)) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    return LhCatalogRewrite(StorePath, Entry->Path, Entry, FALSE);
+    CopyMemory(&CanonicalEntry, Entry, sizeof(CanonicalEntry));
+    Length = GetFullPathNameW(Entry->Path, LHCATALOG_PATH_MAX,
+                              CanonicalEntry.Path, NULL);
+    if (!Length || Length >= LHCATALOG_PATH_MAX) {
+        if (Length >= LHCATALOG_PATH_MAX) SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+    return LhCatalogRewrite(StorePath, CanonicalEntry.Path,
+                            &CanonicalEntry, FALSE);
 }
 
 BOOL WINAPI
@@ -332,9 +350,12 @@ DWORD WINAPI
 LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context)
 {
     HANDLE File, Lock;
-    LH_STORE_RECORD Record;
+    LH_STORE_RECORD *Records = NULL;
     LARGE_INTEGER Size, Position;
-    DWORD Count = 0;
+    DWORD RecordCount, Index, Count = 0;
+    SIZE_T Bytes;
+    BOOL Valid = FALSE;
+
     if (!StorePath || !Callback || !StorePath[0]) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return (DWORD)-1;
@@ -348,29 +369,50 @@ LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVO
         return (DWORD)-1;
     }
     if (!LhCheckStore(File, FALSE) || !LhValidateRecords(File) ||
-        !GetFileSizeEx(File, &Size)) {
-        CloseHandle(File);
-        LhReleaseStoreLock(Lock);
-        return (DWORD)-1;
+        !GetFileSizeEx(File, &Size))
+        goto Cleanup;
+    RecordCount = (DWORD)((Size.QuadPart - sizeof(LH_STORE_HEADER)) /
+                          sizeof(LH_STORE_RECORD));
+    if ((ULONGLONG)RecordCount * sizeof(LH_STORE_RECORD) !=
+        (ULONGLONG)(Size.QuadPart - sizeof(LH_STORE_HEADER))) {
+        SetLastError(ERROR_FILE_TOO_LARGE);
+        goto Cleanup;
+    }
+    Bytes = (SIZE_T)RecordCount * sizeof(LH_STORE_RECORD);
+    if (RecordCount) {
+        Records = (LH_STORE_RECORD *)HeapAlloc(GetProcessHeap(), 0, Bytes);
+        if (!Records) {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            goto Cleanup;
+        }
     }
     Position.QuadPart = sizeof(LH_STORE_HEADER);
-    if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN)) {
+    if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN))
+        goto Cleanup;
+    for (Index = 0; Index < RecordCount; ++Index) {
+        if (!LhReadExact(File, &Records[Index], sizeof(LH_STORE_RECORD), NULL))
+            goto Cleanup;
+    }
+    Valid = TRUE;
+
+Cleanup:
+    {
+        DWORD Error = GetLastError();
         CloseHandle(File);
         LhReleaseStoreLock(Lock);
-        return (DWORD)-1;
-    }
-    while (Position.QuadPart < Size.QuadPart) {
-        if (!LhReadExact(File, &Record, sizeof(Record), NULL)) {
-            CloseHandle(File);
-            LhReleaseStoreLock(Lock);
+        if (!Valid) {
+            if (Records) HeapFree(GetProcessHeap(), 0, Records);
+            SetLastError(Error);
             return (DWORD)-1;
         }
-        ++Count;
-        Position.QuadPart += sizeof(Record);
-        if (!Callback(&Record.Entry, Context)) break;
     }
-    CloseHandle(File);
-    LhReleaseStoreLock(Lock);
+
+    for (Index = 0; Index < RecordCount; ++Index) {
+        ++Count;
+        if (!Callback(&Records[Index].Entry, Context))
+            break;
+    }
+    if (Records) HeapFree(GetProcessHeap(), 0, Records);
     return Count;
 }
 
