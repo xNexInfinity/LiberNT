@@ -22,6 +22,7 @@ static BOOL
 LhReadExact(HANDLE File, PVOID Buffer, DWORD Length, LPDWORD TotalRead)
 {
     DWORD Total = 0, Part;
+    if (TotalRead) *TotalRead = 0;
     while (Total < Length) {
         if (!ReadFile(File, (PBYTE)Buffer + Total, Length - Total, &Part, NULL))
             return FALSE;
@@ -74,6 +75,40 @@ LhCheckStore(HANDLE File, BOOL Create)
     return TRUE;
 }
 
+static BOOL
+LhValidateRecords(HANDLE File)
+{
+    LARGE_INTEGER Size, Position;
+    LH_STORE_RECORD Record;
+    DWORD Read;
+
+    if (!GetFileSizeEx(File, &Size))
+        return FALSE;
+    if (Size.QuadPart < sizeof(LH_STORE_HEADER) ||
+        ((Size.QuadPart - sizeof(LH_STORE_HEADER)) % sizeof(LH_STORE_RECORD)) != 0) {
+        SetLastError(ERROR_FILE_INVALID);
+        return FALSE;
+    }
+
+    Position.QuadPart = sizeof(LH_STORE_HEADER);
+    if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN))
+        return FALSE;
+
+    while (LhReadExact(File, &Record, sizeof(Record), &Read)) {
+        if (Record.Magic != LH_RECORD_MAGIC ||
+            Record.RecordSize != sizeof(Record)) {
+            SetLastError(ERROR_FILE_INVALID);
+            return FALSE;
+        }
+    }
+
+    if (Read != 0) {
+        SetLastError(ERROR_FILE_INVALID);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 BOOL WINAPI
 LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
 {
@@ -92,6 +127,8 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     if (File == INVALID_HANDLE_VALUE) return FALSE;
 
     Result = LhCheckStore(File, TRUE);
+    if (Result)
+        Result = LhValidateRecords(File);
     if (Result) {
         End.QuadPart = 0;
         Result = SetFilePointerEx(File, End, NULL, FILE_END);
@@ -129,6 +166,15 @@ LhCatalogEnumerateStore(
     if (!LhCheckStore(File, FALSE)) {
         CloseHandle(File);
         return (DWORD)-1;
+    }
+
+    {
+        LARGE_INTEGER Start;
+        Start.QuadPart = sizeof(LH_STORE_HEADER);
+        if (!SetFilePointerEx(File, Start, NULL, FILE_BEGIN)) {
+            CloseHandle(File);
+            return (DWORD)-1;
+        }
     }
 
     for (;;) {
