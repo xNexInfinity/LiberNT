@@ -30,6 +30,6 @@ The catalog format is currently version 2. It is an experimental format, not a s
 - The catalog does not yet provide relationships, security descriptors, alternate streams, or recovery from a damaged catalog.
 - The watcher is a caller-managed blocking API, not a Windows service; applications must provide a stop event and manage its thread lifetime.
 - A recursive index operation is bounded to 64 directory levels and skips reparse points to avoid traversal loops.
-- API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive nested indexing, path removal, stale-record pruning, repeated-index deduplication, and live create/delete notifications. They still need a real build and runtime execution.
+- API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive nested indexing, path removal, stale-record pruning, repeated-index deduplication, and live create/modify/rename/delete notifications. They still need a real build and runtime execution.
 
 This implementation is independent work. It does not contain leaked Microsoft source and is not the original WinFS.
