@@ -4,19 +4,20 @@
 
 #define LH_STORE_MAGIC 0x43484C4CUL
 #define LH_RECORD_MAGIC 0x52484C43UL
-#define LH_STORE_VERSION 1UL
+#define LH_STORE_VERSION 2UL
 
+#pragma pack(push, 4)
 typedef struct _LH_STORE_HEADER {
     DWORD Magic;
     DWORD Version;
     DWORD HeaderSize;
 } LH_STORE_HEADER;
-
 typedef struct _LH_STORE_RECORD {
     DWORD Magic;
     DWORD RecordSize;
     LHCATALOG_ENTRY Entry;
 } LH_STORE_RECORD;
+#pragma pack(pop)
 
 static BOOL
 LhReadExact(HANDLE File, PVOID Buffer, DWORD Length, LPDWORD TotalRead)
@@ -51,7 +52,6 @@ LhCheckStore(HANDLE File, BOOL Create)
 {
     LARGE_INTEGER Size;
     LH_STORE_HEADER Header;
-
     if (!GetFileSizeEx(File, &Size)) return FALSE;
     if (Size.QuadPart == 0) {
         if (!Create) { SetLastError(ERROR_FILE_INVALID); return FALSE; }
@@ -60,14 +60,12 @@ LhCheckStore(HANDLE File, BOOL Create)
         Header.HeaderSize = sizeof(Header);
         return LhWriteExact(File, &Header, sizeof(Header)) && FlushFileBuffers(File);
     }
-
     if (Size.QuadPart < sizeof(Header) ||
         !LhReadExact(File, &Header, sizeof(Header), NULL)) {
         SetLastError(ERROR_FILE_INVALID);
         return FALSE;
     }
-    if (Header.Magic != LH_STORE_MAGIC ||
-        Header.Version != LH_STORE_VERSION ||
+    if (Header.Magic != LH_STORE_MAGIC || Header.Version != LH_STORE_VERSION ||
         Header.HeaderSize != sizeof(Header)) {
         SetLastError(ERROR_REVISION_MISMATCH);
         return FALSE;
@@ -80,24 +78,17 @@ LhValidateRecords(HANDLE File)
 {
     LARGE_INTEGER Size, Position;
     LH_STORE_RECORD Record;
-
-    if (!GetFileSizeEx(File, &Size))
-        return FALSE;
+    if (!GetFileSizeEx(File, &Size)) return FALSE;
     if (Size.QuadPart < sizeof(LH_STORE_HEADER) ||
         ((Size.QuadPart - sizeof(LH_STORE_HEADER)) % sizeof(LH_STORE_RECORD)) != 0) {
         SetLastError(ERROR_FILE_INVALID);
         return FALSE;
     }
-
     Position.QuadPart = sizeof(LH_STORE_HEADER);
-    if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN))
-        return FALSE;
-
+    if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN)) return FALSE;
     while (Position.QuadPart < Size.QuadPart) {
-        if (!LhReadExact(File, &Record, sizeof(Record), NULL))
-            return FALSE;
-        if (Record.Magic != LH_RECORD_MAGIC ||
-            Record.RecordSize != sizeof(Record)) {
+        if (!LhReadExact(File, &Record, sizeof(Record), NULL)) return FALSE;
+        if (Record.Magic != LH_RECORD_MAGIC || Record.RecordSize != sizeof(Record)) {
             SetLastError(ERROR_FILE_INVALID);
             return FALSE;
         }
@@ -113,19 +104,18 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     LARGE_INTEGER End;
     LH_STORE_RECORD Record;
     BOOL Result;
-
     if (!StorePath || !Entry || !StorePath[0]) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-
+    if (!Entry->Name[0] || !Entry->Path[0]) {
+        SetLastError(ERROR_INVALID_DATA);
+        return FALSE;
+    }
     File = CreateFileW(StorePath, GENERIC_READ | GENERIC_WRITE, 0, NULL,
                        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (File == INVALID_HANDLE_VALUE) return FALSE;
-
-    Result = LhCheckStore(File, TRUE);
-    if (Result)
-        Result = LhValidateRecords(File);
+    Result = LhCheckStore(File, TRUE) && LhValidateRecords(File);
     if (Result) {
         End.QuadPart = 0;
         Result = SetFilePointerEx(File, End, NULL, FILE_END);
@@ -136,67 +126,89 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
         CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
         Result = LhWriteExact(File, &Record, sizeof(Record)) && FlushFileBuffers(File);
     }
-
     CloseHandle(File);
     return Result;
 }
 
 DWORD WINAPI
-LhCatalogEnumerateStore(
-    LPCWSTR StorePath,
-    LHCATALOG_ENUM_CALLBACK Callback,
-    PVOID Context)
+LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context)
 {
     HANDLE File;
     LH_STORE_RECORD Record;
     LARGE_INTEGER Size, Position;
     DWORD Count = 0;
-
     if (!StorePath || !Callback || !StorePath[0]) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return (DWORD)-1;
     }
-
     File = CreateFileW(StorePath, GENERIC_READ, FILE_SHARE_READ, NULL,
                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (File == INVALID_HANDLE_VALUE)
-        return (DWORD)-1;
-
-    if (!LhCheckStore(File, FALSE) || !GetFileSizeEx(File, &Size)) {
+    if (File == INVALID_HANDLE_VALUE) return (DWORD)-1;
+    if (!LhCheckStore(File, FALSE) || !LhValidateRecords(File) ||
+        !GetFileSizeEx(File, &Size)) {
         CloseHandle(File);
         return (DWORD)-1;
     }
-
-    if (Size.QuadPart < sizeof(LH_STORE_HEADER) ||
-        ((Size.QuadPart - sizeof(LH_STORE_HEADER)) % sizeof(LH_STORE_RECORD)) != 0) {
-        SetLastError(ERROR_FILE_INVALID);
-        CloseHandle(File);
-        return (DWORD)-1;
-    }
-
     Position.QuadPart = sizeof(LH_STORE_HEADER);
     if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN)) {
         CloseHandle(File);
         return (DWORD)-1;
     }
-
     while (Position.QuadPart < Size.QuadPart) {
         if (!LhReadExact(File, &Record, sizeof(Record), NULL)) {
             CloseHandle(File);
             return (DWORD)-1;
         }
-        if (Record.Magic != LH_RECORD_MAGIC ||
-            Record.RecordSize != sizeof(Record)) {
-            SetLastError(ERROR_FILE_INVALID);
-            CloseHandle(File);
-            return (DWORD)-1;
-        }
         ++Count;
         Position.QuadPart += sizeof(Record);
-        if (!Callback(&Record.Entry, Context))
-            break;
+        if (!Callback(&Record.Entry, Context)) break;
     }
-
     CloseHandle(File);
     return Count;
+}
+
+static BOOL
+LhContainsInsensitive(LPCWSTR Text, LPCWSTR Needle)
+{
+    DWORD TextLength = (DWORD)lstrlenW(Text);
+    DWORD NeedleLength = (DWORD)lstrlenW(Needle);
+    DWORD Index;
+    if (NeedleLength == 0) return TRUE;
+    if (NeedleLength > TextLength) return FALSE;
+    for (Index = 0; Index <= TextLength - NeedleLength; ++Index)
+        if (CompareStringOrdinal(Text + Index, NeedleLength,
+                                 Needle, NeedleLength, TRUE) == CSTR_EQUAL)
+            return TRUE;
+    return FALSE;
+}
+
+typedef struct _LH_SEARCH_CONTEXT {
+    LPCWSTR Text;
+    LHCATALOG_ENUM_CALLBACK Callback;
+    PVOID Context;
+} LH_SEARCH_CONTEXT;
+
+static BOOL CALLBACK
+LhSearchRecord(const LHCATALOG_ENTRY *Entry, PVOID Parameter)
+{
+    LH_SEARCH_CONTEXT *Search = (LH_SEARCH_CONTEXT *)Parameter;
+    if (LhContainsInsensitive(Entry->Name, Search->Text) ||
+        LhContainsInsensitive(Entry->Path, Search->Text))
+        return Search->Callback(Entry, Search->Context);
+    return TRUE;
+}
+
+DWORD WINAPI
+LhCatalogSearchStore(LPCWSTR StorePath, LPCWSTR SearchText,
+                     LHCATALOG_ENUM_CALLBACK Callback, PVOID Context)
+{
+    LH_SEARCH_CONTEXT Search;
+    if (!SearchText || !SearchText[0] || !Callback) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return (DWORD)-1;
+    }
+    Search.Text = SearchText;
+    Search.Callback = Callback;
+    Search.Context = Context;
+    return LhCatalogEnumerateStore(StorePath, LhSearchRecord, &Search);
 }
