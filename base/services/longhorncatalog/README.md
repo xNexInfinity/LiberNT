@@ -1,20 +1,30 @@
-# Longhorn Catalog (experimental)
+# Longhorn-inspired metadata catalog
 
-Independent metadata catalog prototype for LiberNT. It uses Win32 filesystem APIs and does not alter NTFS or another filesystem format.
+Independent metadata catalog component for LiberNT. It uses Win32 filesystem APIs and does not alter NTFS, introduce a new on-disk filesystem, or claim compatibility with Microsoft's original WinFS.
 
-## API
+## Implemented API
 
-- `LhCatalogGetEntry`: read metadata for one path.
+- `LhCatalogGetEntry`: read file/directory metadata and its canonical path.
 - `LhCatalogEnumerateDirectory`: enumerate one directory level.
-- `LhCatalogStoreAppend`: append a metadata snapshot to a persistent catalog file.
-- `LhCatalogEnumerateStore`: read stored snapshots in insertion order.
+- `LhCatalogStoreAppend`: append a historical metadata snapshot.
+- `LhCatalogStoreUpsert`: atomically replace the stored record for a path.
+- `LhCatalogEnumerateStore`: enumerate validated persistent records.
+- `LhCatalogSearchStore`: case-insensitive substring search over names and paths.
+- `LhCatalogIndexDirectory`: index a directory tree recursively or one level; reparse points are not traversed.
 
-The store has a magic value, format version, and fixed-size records. Appends are flushed before returning. Invalid headers, record signatures, versions, and truncated records are rejected. The file is append-only: this milestone does not yet update or delete old entries, detect filesystem changes, or deduplicate paths.
+The persistent format uses a versioned header, fixed-size records, and explicit 4-byte structure packing so the record layout does not depend on the compiler's default 64-bit alignment. Reads validate the header, record signatures, sizes, and string termination. Upserts write a replacement file in the same directory and replace the old catalog only after flushing the new file.
 
-## Limitations
+## Format compatibility
 
-- No automatic background indexing or filesystem watcher.
-- No query language, full-text search, relationship model, or WinFS-compatible disk format.
-- The current store is a prototype serialization format, not yet a stable public format.
-- An API test now exercises metadata lookup, two persistent appends, and enumeration; it has not yet been built or run.
-- This is not Microsoft's original WinFS and contains no leaked source.
+The catalog format is currently version 2. It is an experimental format, not a stable public contract. Version 1 files are rejected rather than interpreted using the new entry layout; back up or remove old experimental catalog files before testing this version.
+
+## Current boundaries
+
+- This is a metadata catalog layered over existing filesystems, not an NTFS driver or a replacement filesystem.
+- Indexing is explicit; no background service or filesystem change watcher is installed yet.
+- Search is a case-insensitive substring scan, not a full-text index or query language.
+- The catalog does not yet provide transactions across multiple paths, relationships, security descriptors, alternate streams, or recovery from a damaged catalog.
+- A recursive index operation is bounded to 64 directory levels and skips reparse points to avoid traversal loops.
+- API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive indexing, and repeated-index deduplication. They still need a real build and runtime execution.
+
+This implementation is independent work. It does not contain leaked Microsoft source and is not the original WinFS.
