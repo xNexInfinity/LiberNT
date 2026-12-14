@@ -2,8 +2,10 @@
 #include <windows.h>
 
 #define LHCATALOG_NAME_MAX 260
+#define LHCATALOG_PATH_MAX MAX_PATH
 typedef struct _LHCATALOG_ENTRY {
     WCHAR Name[LHCATALOG_NAME_MAX];
+    WCHAR Path[LHCATALOG_PATH_MAX];
     ULONGLONG Size;
     FILETIME CreationTime;
     FILETIME LastWriteTime;
@@ -15,14 +17,25 @@ typedef BOOL (WINAPI *PFN_STORE_APPEND)(LPCWSTR, const LHCATALOG_ENTRY *);
 typedef DWORD (WINAPI *PFN_ENUM_STORE)(LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
 typedef BOOL (WINAPI *PFN_GET_ENTRY)(LPCWSTR, LHCATALOG_ENTRY *);
 typedef DWORD (WINAPI *PFN_ENUM_DIRECTORY)(LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
+typedef BOOL (WINAPI *PFN_INDEX_DIRECTORY)(LPCWSTR, LPCWSTR, BOOL, LPDWORD);
+typedef DWORD (WINAPI *PFN_SEARCH_STORE)(LPCWSTR, LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
 
 static BOOL CALLBACK
 CountEntry(const LHCATALOG_ENTRY *Entry, PVOID Context)
 {
     DWORD *Count = (DWORD *)Context;
-    if (Entry->Name[0] != UNICODE_NULL)
+    if (Entry->Name[0] != UNICODE_NULL && Entry->Path[0] != UNICODE_NULL)
         ++*Count;
     return TRUE;
+}
+
+static BOOL CALLBACK
+StopAfterOne(const LHCATALOG_ENTRY *Entry, PVOID Context)
+{
+    DWORD *Count = (DWORD *)Context;
+    if (Entry->Name[0] != UNICODE_NULL)
+        ++*Count;
+    return FALSE;
 }
 
 void
@@ -33,11 +46,14 @@ func_longhorncatalog(void)
     PFN_ENUM_STORE EnumerateStore;
     PFN_GET_ENTRY GetEntry;
     PFN_ENUM_DIRECTORY EnumerateDirectory;
-    WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], FilePath[MAX_PATH];
+    PFN_INDEX_DIRECTORY IndexDirectory;
+    PFN_SEARCH_STORE SearchStore;
+    WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], WorkDir[MAX_PATH], FilePath[MAX_PATH];
     HANDLE File;
-    DWORD Written = 0, Count = 0, DirectoryCount = 0, PathLength;
+    DWORD Written = 0, Count = 0, SearchCount = 0, DirectoryCount = 0;
+    DWORD Indexed = 0, StopCount = 0, PathLength;
     LHCATALOG_ENTRY Entry;
-    BOOL HaveStore = FALSE, HaveFile = FALSE;
+    BOOL HaveStore = FALSE, HaveFile = FALSE, HaveWorkDir = FALSE;
 
     Module = LoadLibraryW(L"longhorncatalog.dll");
     if (!Module) {
@@ -49,15 +65,18 @@ func_longhorncatalog(void)
     EnumerateStore = (PFN_ENUM_STORE)GetProcAddress(Module, "LhCatalogEnumerateStore");
     GetEntry = (PFN_GET_ENTRY)GetProcAddress(Module, "LhCatalogGetEntry");
     EnumerateDirectory = (PFN_ENUM_DIRECTORY)GetProcAddress(Module, "LhCatalogEnumerateDirectory");
+    IndexDirectory = (PFN_INDEX_DIRECTORY)GetProcAddress(Module, "LhCatalogIndexDirectory");
+    SearchStore = (PFN_SEARCH_STORE)GetProcAddress(Module, "LhCatalogSearchStore");
     ok(StoreAppend != NULL, "LhCatalogStoreAppend export missing\n");
     ok(EnumerateStore != NULL, "LhCatalogEnumerateStore export missing\n");
     ok(GetEntry != NULL, "LhCatalogGetEntry export missing\n");
     ok(EnumerateDirectory != NULL, "LhCatalogEnumerateDirectory export missing\n");
-    if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory)
+    ok(IndexDirectory != NULL, "LhCatalogIndexDirectory export missing\n");
+    ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
+    if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
+        !IndexDirectory || !SearchStore)
         goto Cleanup;
 
-    ZeroMemory(StorePath, sizeof(StorePath));
-    ZeroMemory(FilePath, sizeof(FilePath));
     PathLength = GetTempPathW(MAX_PATH, TempPath);
     ok(PathLength != 0 && PathLength < MAX_PATH, "GetTempPathW failed\n");
     if (PathLength == 0 || PathLength >= MAX_PATH)
@@ -75,33 +94,41 @@ func_longhorncatalog(void)
     if (!HaveStore)
         goto Cleanup;
 
-    if (!GetTempFileNameW(TempPath, L"lhf", 0, FilePath)) {
+    if (!GetTempFileNameW(TempPath, L"lhd", 0, WorkDir)) {
+        ok(FALSE, "Could not create temporary work directory path\n");
+        goto Cleanup;
+    }
+    DeleteFileW(WorkDir);
+    HaveWorkDir = CreateDirectoryW(WorkDir, NULL);
+    ok(HaveWorkDir, "Could not create temporary work directory\n");
+    if (!HaveWorkDir)
+        goto Cleanup;
+
+    if (!GetTempFileNameW(WorkDir, L"lhf", 0, FilePath)) {
         ok(FALSE, "Could not create temporary data file\n");
         goto Cleanup;
     }
-    if (GetFileAttributesW(FilePath) == INVALID_FILE_ATTRIBUTES)
+    HaveFile = GetFileAttributesW(FilePath) != INVALID_FILE_ATTRIBUTES;
+    ok(HaveFile, "Temporary data file was not created\n");
+    if (!HaveFile)
         goto Cleanup;
-    HaveFile = TRUE;
 
     File = CreateFileW(FilePath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                        FILE_ATTRIBUTE_NORMAL, NULL);
     ok(File != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());
     if (File == INVALID_HANDLE_VALUE)
         goto Cleanup;
-
     ok(WriteFile(File, "catalog-test", 12, &Written, NULL) && Written == 12,
        "Could not write test data\n");
     CloseHandle(File);
     if (Written != 12)
         goto Cleanup;
 
-    if (!GetEntry(FilePath, &Entry)) {
-        ok(FALSE, "LhCatalogGetEntry failed: %lu\n", GetLastError());
+    ok(GetEntry(FilePath, &Entry), "LhCatalogGetEntry failed: %lu\n", GetLastError());
+    if (!Entry.Path[0] || Entry.Size != 12) {
+        ok(FALSE, "Metadata path or size is incorrect\n");
         goto Cleanup;
     }
-    ok(Entry.Size == 12, "Expected 12 bytes, got %I64u\n", Entry.Size);
-    if (Entry.Size != 12)
-        goto Cleanup;
 
     ok(StoreAppend(StorePath, &Entry), "First append failed: %lu\n", GetLastError());
     ok(StoreAppend(StorePath, &Entry), "Second append failed: %lu\n", GetLastError());
@@ -109,13 +136,32 @@ func_longhorncatalog(void)
        "Expected two stored entries\n");
     ok(Count == 2, "Callback saw %lu entries\n", Count);
 
-    ok(EnumerateDirectory(TempPath, CountEntry, &DirectoryCount) != (DWORD)-1,
+    ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 2,
+       "Expected two search matches\n");
+    ok(SearchCount == 2, "Search callback saw %lu entries\n", SearchCount);
+
+    ok(EnumerateStore(StorePath, StopAfterOne, &StopCount) == 1,
+       "Enumeration callback stop was not honored\n");
+    ok(StopCount == 1, "Stop callback saw %lu entries\n", StopCount);
+
+    ok(EnumerateDirectory(WorkDir, CountEntry, &DirectoryCount) != (DWORD)-1,
        "Directory enumeration failed: %lu\n", GetLastError());
-    ok(DirectoryCount >= 1, "Expected at least one entry in temporary directory\n");
+    ok(DirectoryCount >= 1, "Expected an entry in the work directory\n");
+
+    ok(IndexDirectory(StorePath, WorkDir, TRUE, &Indexed),
+       "Recursive indexing failed: %lu\n", GetLastError());
+    ok(Indexed == 1, "Expected one indexed file, got %lu\n", Indexed);
+
+    SearchCount = 0;
+    ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 3,
+       "Expected three search matches after indexing\n");
+    ok(SearchCount == 3, "Search callback saw %lu entries after indexing\n", SearchCount);
 
 Cleanup:
     if (HaveFile)
         DeleteFileW(FilePath);
+    if (HaveWorkDir)
+        RemoveDirectoryW(WorkDir);
     if (HaveStore)
         DeleteFileW(StorePath);
     FreeLibrary(Module);
