@@ -15,7 +15,7 @@ Independent metadata catalog component for LiberNT. It uses Win32 filesystem API
 - `LhCatalogPruneDirectory`: remove stale records below a directory when their paths no longer exist.
 - `LhCatalogWatchDirectory`: maintain a live catalog using asynchronous directory change notifications; the caller supplies a stop event.
 
-The persistent format uses a versioned header, fixed-size records, and explicit 4-byte structure packing so the record layout does not depend on the compiler's default 64-bit alignment. Reads validate the header, record signatures, sizes, and string termination. Upserts write a replacement file in the same directory and replace the old catalog only after flushing the new file.
+The persistent format uses a versioned header, fixed-size records, and explicit 4-byte structure packing so the record layout does not depend on the compiler's default 64-bit alignment. Reads validate the header, record signatures, sizes, and string termination. Upserts and removals rewrite a temporary file in the same directory and replace the old catalog only after flushing the new file. A named mutex serializes catalog reads and writes; enumeration snapshots records before invoking callbacks so callbacks do not run while the store lock is held.
 
 ## Format compatibility
 
@@ -28,6 +28,7 @@ The catalog format is currently version 2. It is an experimental format, not a s
 - Search is a case-insensitive substring scan, not a full-text index or query language.
 - An indexing failure can leave a partially updated catalog; transactions across an entire directory tree are not implemented.
 - The catalog does not yet provide relationships, security descriptors, alternate streams, or recovery from a damaged catalog.
+- The watcher is a caller-managed blocking API, not a Windows service; applications must provide a stop event and manage its thread lifetime.
 - A recursive index operation is bounded to 64 directory levels and skips reparse points to avoid traversal loops.
 - API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive nested indexing, path removal, stale-record pruning, repeated-index deduplication, and live create/delete notifications. They still need a real build and runtime execution.
 
