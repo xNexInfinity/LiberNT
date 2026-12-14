@@ -23,7 +23,8 @@ The catalog format is currently version 2. It is an experimental format, not a s
 - This is a metadata catalog layered over existing filesystems, not an NTFS driver or a replacement filesystem.
 - Indexing is explicit; no background service or filesystem change watcher is installed yet.
 - Search is a case-insensitive substring scan, not a full-text index or query language.
-- The catalog does not yet provide transactions across multiple paths, relationships, security descriptors, alternate streams, or recovery from a damaged catalog.
+- An indexing failure can leave a partially updated catalog; transactions across an entire directory tree are not implemented.
+- The catalog does not yet provide relationships, security descriptors, alternate streams, or recovery from a damaged catalog.
 - A recursive index operation is bounded to 64 directory levels and skips reparse points to avoid traversal loops.
 - API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive indexing, and repeated-index deduplication. They still need a real build and runtime execution.
 
