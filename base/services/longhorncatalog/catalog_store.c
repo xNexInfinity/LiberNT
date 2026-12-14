@@ -75,6 +75,15 @@ LhCheckStore(HANDLE File, BOOL Create)
 }
 
 static BOOL
+LhValidEntry(const LHCATALOG_ENTRY *Entry)
+{
+    return Entry->Name[0] != UNICODE_NULL &&
+           Entry->Name[LHCATALOG_NAME_MAX - 1] == UNICODE_NULL &&
+           Entry->Path[0] != UNICODE_NULL &&
+           Entry->Path[LHCATALOG_PATH_MAX - 1] == UNICODE_NULL;
+}
+
+static BOOL
 LhValidateRecords(HANDLE File)
 {
     LARGE_INTEGER Size, Position;
@@ -89,7 +98,8 @@ LhValidateRecords(HANDLE File)
     if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN)) return FALSE;
     while (Position.QuadPart < Size.QuadPart) {
         if (!LhReadExact(File, &Record, sizeof(Record), NULL)) return FALSE;
-        if (Record.Magic != LH_RECORD_MAGIC || Record.RecordSize != sizeof(Record)) {
+        if (Record.Magic != LH_RECORD_MAGIC || Record.RecordSize != sizeof(Record) ||
+            !LhValidEntry(&Record.Entry)) {
             SetLastError(ERROR_FILE_INVALID);
             return FALSE;
         }
@@ -109,7 +119,7 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    if (!Entry->Name[0] || !Entry->Path[0]) {
+    if (!LhValidEntry(Entry)) {
         SetLastError(ERROR_INVALID_DATA);
         return FALSE;
     }
@@ -143,7 +153,7 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     LH_STORE_RECORD Record;
     BOOL Result = FALSE, HaveTemp = FALSE;
 
-    if (!StorePath || !StorePath[0] || !Entry || !Entry->Name[0] || !Entry->Path[0]) {
+    if (!StorePath || !StorePath[0] || !Entry || !LhValidEntry(Entry)) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
