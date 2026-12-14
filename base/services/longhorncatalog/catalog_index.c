@@ -96,9 +96,10 @@ LhCollectPrunePath(const LHCATALOG_ENTRY *Entry, PVOID Parameter)
             Context->Error = ERROR_NOT_ENOUGH_MEMORY;
             return FALSE;
         }
-        NewPaths = (WCHAR (*)[LHCATALOG_PATH_MAX])HeapReAlloc(
-            GetProcessHeap(), HEAP_ZERO_MEMORY, Context->Paths, Bytes);
-        if (!NewPaths && !Context->Paths)
+        if (Context->Paths)
+            NewPaths = (WCHAR (*)[LHCATALOG_PATH_MAX])HeapReAlloc(
+                GetProcessHeap(), HEAP_ZERO_MEMORY, Context->Paths, Bytes);
+        else
             NewPaths = (WCHAR (*)[LHCATALOG_PATH_MAX])HeapAlloc(
                 GetProcessHeap(), HEAP_ZERO_MEMORY, Bytes);
         if (!NewPaths) {
