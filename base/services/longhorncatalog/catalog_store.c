@@ -186,6 +186,7 @@ typedef struct _LH_SEARCH_CONTEXT {
     LPCWSTR Text;
     LHCATALOG_ENUM_CALLBACK Callback;
     PVOID Context;
+    DWORD Matches;
 } LH_SEARCH_CONTEXT;
 
 static BOOL CALLBACK
@@ -193,8 +194,10 @@ LhSearchRecord(const LHCATALOG_ENTRY *Entry, PVOID Parameter)
 {
     LH_SEARCH_CONTEXT *Search = (LH_SEARCH_CONTEXT *)Parameter;
     if (LhContainsInsensitive(Entry->Name, Search->Text) ||
-        LhContainsInsensitive(Entry->Path, Search->Text))
+        LhContainsInsensitive(Entry->Path, Search->Text)) {
+        ++Search->Matches;
         return Search->Callback(Entry, Search->Context);
+    }
     return TRUE;
 }
 
@@ -210,5 +213,9 @@ LhCatalogSearchStore(LPCWSTR StorePath, LPCWSTR SearchText,
     Search.Text = SearchText;
     Search.Callback = Callback;
     Search.Context = Context;
-    return LhCatalogEnumerateStore(StorePath, LhSearchRecord, &Search);
+    Search.Matches = 0;
+    {
+        DWORD Result = LhCatalogEnumerateStore(StorePath, LhSearchRecord, &Search);
+        return Result == (DWORD)-1 ? Result : Search.Matches;
+    }
 }
