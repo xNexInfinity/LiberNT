@@ -314,19 +314,56 @@ func_longhorncatalog(void)
                         break;
                     Sleep(100);
                 }
-                ok(SearchCount == 1, "Watcher did not index newly created file\n");
-                if (DeleteFileW(WatchFile))
-                    HaveWatchFile = FALSE;
-                else
-                    ok(FALSE, "Could not delete watcher test file\n");
+                ok(SearchCount == 1, "Watcher did not index newly created file\\n");
+
+                File = CreateFileW(WatchFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                   FILE_ATTRIBUTE_NORMAL, NULL);
+                ok(File != INVALID_HANDLE_VALUE, "Could not reopen watcher test file\\n");
+                if (File != INVALID_HANDLE_VALUE) {
+                    Written = 0;
+                    ok(WriteFile(File, "modified-data", 13, &Written, NULL) && Written == 13,
+                       "Could not modify watcher test file\\n");
+                    CloseHandle(File);
+                }
                 for (Indexed = 0; Indexed < 50; ++Indexed) {
-                    SearchCount = 0;
-                    SearchStore(StorePath, L"watch.tmp", CountEntry, &SearchCount);
-                    if (SearchCount == 0)
+                    ZeroMemory(&WatchSize, sizeof(WatchSize));
+                    SearchStore(StorePath, L"watch.tmp", CaptureEntrySize, &WatchSize);
+                    if (WatchSize.Count == 1 && WatchSize.Size == 13)
                         break;
                     Sleep(100);
                 }
-                ok(SearchCount == 0, "Watcher did not remove deleted file\n");
+                ok(WatchSize.Count == 1 && WatchSize.Size == 13,
+                   "Watcher did not refresh modified file metadata\\n");
+
+                lstrcpynW(RenamedWatchFile, WorkDir, MAX_PATH);
+                if (lstrlenW(RenamedWatchFile) + lstrlenW(L"\\\\watch-renamed.tmp") < MAX_PATH) {
+                    lstrcatW(RenamedWatchFile, L"\\\\watch-renamed.tmp");
+                    if (MoveFileW(WatchFile, RenamedWatchFile)) {
+                        HaveWatchFile = FALSE;
+                        for (Indexed = 0; Indexed < 50; ++Indexed) {
+                            SearchCount = 0;
+                            SearchStore(StorePath, L"watch-renamed.tmp", CountEntry, &SearchCount);
+                            if (SearchCount == 1) break;
+                            Sleep(100);
+                        }
+                        ok(SearchCount == 1, "Watcher did not index renamed file\\n");
+                        if (DeleteFileW(RenamedWatchFile)) {
+                            for (Indexed = 0; Indexed < 50; ++Indexed) {
+                                SearchCount = 0;
+                                SearchStore(StorePath, L"watch-renamed.tmp", CountEntry, &SearchCount);
+                                if (SearchCount == 0) break;
+                                Sleep(100);
+                            }
+                            ok(SearchCount == 0, "Watcher did not remove renamed file\\n");
+                        } else {
+                            ok(FALSE, "Could not delete renamed watcher file\\n");
+                        }
+                    } else {
+                        ok(FALSE, "Could not rename watcher test file\\n");
+                    }
+                } else {
+                    ok(FALSE, "Renamed watcher path too long\\n");
+                }
             }
         } else {
             ok(FALSE, "Watcher test path too long\n");
