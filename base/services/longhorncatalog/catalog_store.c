@@ -23,33 +23,14 @@ typedef struct _LH_STORE_RECORD {
 static HANDLE
 LhAcquireStoreLock(LPCWSTR StorePath)
 {
-    WCHAR FullPath[MAX_PATH], MutexName[64];
-    static const WCHAR HexDigits[] = L"0123456789ABCDEF";
-    DWORD Length, Index, Hash = 2166136261UL;
     HANDLE Mutex;
     DWORD WaitResult;
-
-    Length = GetFullPathNameW(StorePath, MAX_PATH, FullPath, NULL);
-    if (!Length || Length >= MAX_PATH) {
-        if (Length >= MAX_PATH) SetLastError(ERROR_FILENAME_EXCED_RANGE);
+    if (!StorePath || !StorePath[0]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
         return NULL;
     }
-    CharUpperBuffW(FullPath, Length);
-    for (Index = 0; Index < Length; ++Index) {
-        Hash ^= (BYTE)(FullPath[Index] & 0xFF);
-        Hash *= 16777619UL;
-        Hash ^= (BYTE)(FullPath[Index] >> 8);
-        Hash *= 16777619UL;
-    }
-    lstrcpyW(MutexName, L"Local\\LiberNT.LonghornCatalog.");
-    Index = (DWORD)lstrlenW(MutexName);
-    {
-        DWORD Digit;
-        for (Digit = 0; Digit < 8; ++Digit)
-            MutexName[Index + Digit] = HexDigits[(Hash >> ((7 - Digit) * 4)) & 0xF];
-        MutexName[Index + 8] = UNICODE_NULL;
-    }
-    Mutex = CreateMutexW(NULL, FALSE, MutexName);
+    /* A single process-wide lock prevents cross-store lock-order deadlocks. */
+    Mutex = CreateMutexW(NULL, FALSE, L"Local\\LiberNT.LonghornCatalog.Lock");
     if (!Mutex)
         return NULL;
     WaitResult = WaitForSingleObject(Mutex, INFINITE);
@@ -379,6 +360,11 @@ LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVO
         goto Cleanup;
     }
     Bytes = (SIZE_T)RecordCount * sizeof(LH_STORE_RECORD);
+    if ((ULONGLONG)Bytes !=
+        (ULONGLONG)RecordCount * sizeof(LH_STORE_RECORD)) {
+        SetLastError(ERROR_FILE_TOO_LARGE);
+        goto Cleanup;
+    }
     if (RecordCount) {
         Records = (LH_STORE_RECORD *)HeapAlloc(GetProcessHeap(), 0, Bytes);
         if (!Records) {
