@@ -3,8 +3,8 @@
  * FILE:        catalog.c
  * PURPOSE:     Read-only filesystem metadata catalog API
  *
- * Metadata is obtained through native Win32 file APIs. The catalog does not
- * alter the filesystem format and does not yet maintain a persistent index.
+ * Metadata is obtained through Win32 file APIs. The catalog does not alter
+ * the filesystem format and does not yet maintain a persistent index.
  */
 
 #define LHCATALOG_BUILD
@@ -60,25 +60,52 @@ LhCatalogEnumerateDirectory(
 {
     WIN32_FIND_DATAW FindData;
     HANDLE FindHandle;
-    WCHAR SearchPath[MAX_PATH];
+    LPWSTR SearchPath;
+    DWORD Required;
+    DWORD BufferChars;
     DWORD Length;
     DWORD Count = 0;
+    DWORD Error;
+    BOOL ContinueEnumeration = TRUE;
     LHCATALOG_ENTRY Entry;
 
-    if (!Directory || !Callback)
+    if (!Directory || !Callback || Directory[0] == UNICODE_NULL)
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return (DWORD)-1;
     }
 
-    Length = lstrlenW(Directory);
-    if (Length == 0 || Length >= MAX_PATH - 3)
+    /* Reserve space for a separator, wildcard, and terminating NUL. */
+    Required = GetFullPathNameW(Directory, 0, NULL, NULL);
+    if (Required == 0)
+        return (DWORD)-1;
+
+    if (Required > (MAXDWORD / sizeof(WCHAR)) - 2)
     {
-        SetLastError(ERROR_INVALID_NAME);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return (DWORD)-1;
     }
 
-    CopyMemory(SearchPath, Directory, (Length + 1) * sizeof(WCHAR));
+    BufferChars = Required + 2;
+    SearchPath = (LPWSTR)HeapAlloc(
+        GetProcessHeap(),
+        HEAP_ZERO_MEMORY,
+        BufferChars * sizeof(WCHAR));
+
+    if (!SearchPath)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return (DWORD)-1;
+    }
+
+    Length = GetFullPathNameW(Directory, BufferChars, SearchPath, NULL);
+    if (Length == 0 || Length >= BufferChars)
+    {
+        Error = (Length == 0) ? GetLastError() : ERROR_BUFFER_OVERFLOW;
+        HeapFree(GetProcessHeap(), 0, SearchPath);
+        SetLastError(Error);
+        return (DWORD)-1;
+    }
 
     if (SearchPath[Length - 1] != L'\\' &&
         SearchPath[Length - 1] != L'/')
@@ -90,8 +117,14 @@ LhCatalogEnumerateDirectory(
     SearchPath[Length] = UNICODE_NULL;
 
     FindHandle = FindFirstFileW(SearchPath, &FindData);
+    Error = GetLastError();
+    HeapFree(GetProcessHeap(), 0, SearchPath);
+
     if (FindHandle == INVALID_HANDLE_VALUE)
+    {
+        SetLastError(Error);
         return (DWORD)-1;
+    }
 
     do
     {
@@ -116,11 +149,22 @@ LhCatalogEnumerateDirectory(
 
         ++Count;
         if (!Callback(&Entry, Context))
+        {
+            ContinueEnumeration = FALSE;
             break;
+        }
     }
     while (FindNextFileW(FindHandle, &FindData));
 
+    Error = GetLastError();
     FindClose(FindHandle);
+
+    if (ContinueEnumeration && Error != ERROR_NO_MORE_FILES)
+    {
+        SetLastError(Error);
+        return (DWORD)-1;
+    }
+
     return Count;
 }
 
