@@ -91,7 +91,7 @@ LhCatalogEnumerateDirectory(
 
     Length = GetFullPathNameW(Directory, LHCATALOG_PATH_MAX,
                               FullDirectory, NULL);
-    if (Length == 0 || Length >= LHCATALOG_PATH_MAX)
+    if (Length == 0 || Length >= LHCATALOG_PATH_MAX - 2)
     {
         Error = Length == 0 ? GetLastError() : ERROR_FILENAME_EXCED_RANGE;
         HeapFree(GetProcessHeap(), 0, SearchPath);
