@@ -59,9 +59,9 @@ LhCatalogEnumerateDirectory(
 {
     WIN32_FIND_DATAW FindData;
     HANDLE FindHandle;
-    LPWSTR SearchPath;
+    WCHAR SearchPath[LHCATALOG_PATH_MAX + 2];
     WCHAR FullDirectory[LHCATALOG_PATH_MAX];
-    DWORD Required, BufferChars, Length, Count = 0, Error;
+    DWORD Length, Count = 0, Error;
     BOOL ContinueEnumeration = TRUE;
     LHCATALOG_ENTRY Entry;
 
@@ -71,31 +71,12 @@ LhCatalogEnumerateDirectory(
         return (DWORD)-1;
     }
 
-    Required = GetFullPathNameW(Directory, 0, NULL, NULL);
-    if (Required == 0)
-        return (DWORD)-1;
-    if (Required > (MAXDWORD / sizeof(WCHAR)) - 2)
-    {
-        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-        return (DWORD)-1;
-    }
-
-    BufferChars = Required + 2;
-    SearchPath = (LPWSTR)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
-                                   BufferChars * sizeof(WCHAR));
-    if (!SearchPath)
-    {
-        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-        return (DWORD)-1;
-    }
-
     Length = GetFullPathNameW(Directory, LHCATALOG_PATH_MAX,
                               FullDirectory, NULL);
     if (Length == 0 || Length >= LHCATALOG_PATH_MAX - 2)
     {
-        Error = Length == 0 ? GetLastError() : ERROR_FILENAME_EXCED_RANGE;
-        HeapFree(GetProcessHeap(), 0, SearchPath);
-        SetLastError(Error);
+        if (Length >= LHCATALOG_PATH_MAX - 2)
+            SetLastError(ERROR_FILENAME_EXCED_RANGE);
         return (DWORD)-1;
     }
 
@@ -104,14 +85,13 @@ LhCatalogEnumerateDirectory(
         FullDirectory[Length++] = L'\\';
     FullDirectory[Length] = UNICODE_NULL;
 
-    lstrcpynW(SearchPath, FullDirectory, BufferChars);
+    lstrcpynW(SearchPath, FullDirectory, LHCATALOG_PATH_MAX + 2);
     Length = (DWORD)lstrlenW(SearchPath);
     SearchPath[Length++] = L'*';
     SearchPath[Length] = UNICODE_NULL;
 
     FindHandle = FindFirstFileW(SearchPath, &FindData);
     Error = GetLastError();
-    HeapFree(GetProcessHeap(), 0, SearchPath);
     if (FindHandle == INVALID_HANDLE_VALUE)
     {
         SetLastError(Error);
