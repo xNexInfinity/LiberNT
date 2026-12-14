@@ -1,16 +1,56 @@
 /*
  * PROJECT:     LiberNT Longhorn-inspired components
  * FILE:        catalog.c
- * PURPOSE:     Initial filesystem metadata catalog API
+ * PURPOSE:     Read-only filesystem metadata catalog API
  *
- * This first implementation is deliberately read-only and non-recursive.
- * It gathers metadata through the native Win32 file APIs and leaves the
- * filesystem format untouched. A persistent index and query engine can be
- * added in a later change.
+ * Metadata is obtained through native Win32 file APIs. The catalog does not
+ * alter the filesystem format and does not yet maintain a persistent index.
  */
 
+#define LHCATALOG_BUILD
 #include <windows.h>
 #include "catalog.h"
+
+BOOL WINAPI
+LhCatalogGetEntry(
+    LPCWSTR Path,
+    PLHCATALOG_ENTRY Entry)
+{
+    WIN32_FILE_ATTRIBUTE_DATA Data;
+    LPCWSTR Name;
+    LPCWSTR Scan;
+
+    if (!Path || !Entry || Path[0] == UNICODE_NULL)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    if (!GetFileAttributesExW(Path, GetFileExInfoStandard, &Data))
+        return FALSE;
+
+    Name = Path;
+    for (Scan = Path; *Scan != UNICODE_NULL; ++Scan)
+    {
+        if (*Scan == L'\\' || *Scan == L'/')
+            Name = Scan + 1;
+    }
+
+    if (*Name == UNICODE_NULL)
+        Name = Path;
+
+    ZeroMemory(Entry, sizeof(*Entry));
+    lstrcpynW(Entry->Name, Name, LHCATALOG_NAME_MAX);
+    Entry->Size = ((ULONGLONG)Data.nFileSizeHigh << 32) |
+                  Data.nFileSizeLow;
+    Entry->CreationTime = Data.ftCreationTime;
+    Entry->LastWriteTime = Data.ftLastWriteTime;
+    Entry->Attributes = Data.dwFileAttributes;
+    Entry->IsDirectory =
+        (Data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+
+    return TRUE;
+}
 
 DWORD WINAPI
 LhCatalogEnumerateDirectory(
