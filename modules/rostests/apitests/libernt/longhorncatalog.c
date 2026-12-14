@@ -110,6 +110,8 @@ func_longhorncatalog(void)
     ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
     ok(PruneDirectory != NULL, "LhCatalogPruneDirectory export missing\n");
     ok(WatchDirectory != NULL, "LhCatalogWatchDirectory export missing\n");
+    ok(PruneDirectory != NULL, "LhCatalogPruneDirectory export missing\n");
+    ok(WatchDirectory != NULL, "LhCatalogWatchDirectory export missing\n");
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
         !IndexDirectory || !StoreRemove || !PruneDirectory || !WatchDirectory || !SearchStore)
         goto Cleanup;
