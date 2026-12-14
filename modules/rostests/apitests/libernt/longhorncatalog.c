@@ -84,6 +84,7 @@ func_longhorncatalog(void)
     LHCATALOG_ENTRY Entry, NestedEntry;
     BOOL HaveStore = FALSE, HaveFile = FALSE, HaveWorkDir = FALSE;
     BOOL HaveSubDir = FALSE, HaveNestedFile = FALSE, HaveBadStore = FALSE;
+    BOOL HaveWatchFile = FALSE;
 
     Module = LoadLibraryW(L"longhorncatalog.dll");
     if (!Module) {
@@ -107,6 +108,8 @@ func_longhorncatalog(void)
     ok(IndexDirectory != NULL, "LhCatalogIndexDirectory export missing\n");
     ok(StoreRemove != NULL, "LhCatalogStoreRemove export missing\n");
     ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
+    ok(PruneDirectory != NULL, "LhCatalogPruneDirectory export missing\n");
+    ok(WatchDirectory != NULL, "LhCatalogWatchDirectory export missing\n");
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
         !IndexDirectory || !StoreRemove || !PruneDirectory || !WatchDirectory || !SearchStore)
         goto Cleanup;
@@ -253,7 +256,79 @@ func_longhorncatalog(void)
        "Repeated indexing failed to restore the nested entry\n");
     ok(SearchCount == 1, "Nested entry was not restored after reindexing\n");
 
+    ok(DeleteFileW(FilePath), "Could not delete indexed file for prune test\n");
+    Indexed = 0;
+    ok(PruneDirectory(StorePath, WorkDir, &Indexed),
+       "Catalog prune failed: %lu\n", GetLastError());
+    ok(Indexed == 1, "Expected one stale record removed, got %lu\n", Indexed);
+    SearchCount = 0;
+    ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 0,
+       "Pruned file remained searchable\n");
+    ok(SearchCount == 0, "Pruned file callback was invoked\n");
+
+    ZeroMemory(&WatchContext, sizeof(WatchContext));
+    WatchContext.Watch = WatchDirectory;
+    lstrcpynW(WatchContext.StorePath, StorePath, MAX_PATH);
+    lstrcpynW(WatchContext.Directory, WorkDir, MAX_PATH);
+    StopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    ok(StopEvent != NULL, "Could not create watcher stop event\n");
+    if (StopEvent) {
+        WatchContext.StopEvent = StopEvent;
+        WatchThread = CreateThread(NULL, 0, RunCatalogWatcher, &WatchContext, 0, NULL);
+        ok(WatchThread != NULL, "Could not start catalog watcher thread\n");
+    }
+    if (WatchThread) {
+        Sleep(300);
+        lstrcpynW(WatchFile, WorkDir, MAX_PATH);
+        if (lstrlenW(WatchFile) + lstrlenW(L"\\watch.tmp") < MAX_PATH) {
+            lstrcatW(WatchFile, L"\\watch.tmp");
+            File = CreateFileW(WatchFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                               FILE_ATTRIBUTE_NORMAL, NULL);
+            ok(File != INVALID_HANDLE_VALUE, "Could not create watcher test file\n");
+            if (File != INVALID_HANDLE_VALUE) {
+                HaveWatchFile = TRUE;
+                Written = 0;
+                ok(WriteFile(File, "watch", 5, &Written, NULL) && Written == 5,
+                   "Could not write watcher test file\n");
+                CloseHandle(File);
+                SearchCount = 0;
+                for (Indexed = 0; Indexed < 50; ++Indexed) {
+                    SearchCount = 0;
+                    SearchStore(StorePath, L"watch.tmp", CountEntry, &SearchCount);
+                    if (SearchCount == 1)
+                        break;
+                    Sleep(100);
+                }
+                ok(SearchCount == 1, "Watcher did not index newly created file\n");
+                ok(DeleteFileW(WatchFile), "Could not delete watcher test file\n");
+                HaveWatchFile = FALSE;
+                for (Indexed = 0; Indexed < 50; ++Indexed) {
+                    SearchCount = 0;
+                    SearchStore(StorePath, L"watch.tmp", CountEntry, &SearchCount);
+                    if (SearchCount == 0)
+                        break;
+                    Sleep(100);
+                }
+                ok(SearchCount == 0, "Watcher did not remove deleted file\n");
+            }
+        } else {
+            ok(FALSE, "Watcher test path too long\n");
+        }
+        SetEvent(StopEvent);
+        WaitForSingleObject(WatchThread, 5000);
+        ok(WatchContext.Result, "Watcher did not stop cleanly: %lu\n", GetLastError());
+        CloseHandle(WatchThread);
+        WatchThread = NULL;
+    }
+
 Cleanup:
+    if (WatchThread) {
+        if (StopEvent) SetEvent(StopEvent);
+        WaitForSingleObject(WatchThread, 5000);
+        CloseHandle(WatchThread);
+    }
+    if (StopEvent) CloseHandle(StopEvent);
+    if (HaveWatchFile) DeleteFileW(WatchFile);
     if (HaveFile)
         DeleteFileW(FilePath);
     if (HaveNestedFile)
