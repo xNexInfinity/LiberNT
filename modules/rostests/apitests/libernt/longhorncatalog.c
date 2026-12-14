@@ -21,6 +21,7 @@ typedef BOOL (WINAPI *PFN_GET_ENTRY)(LPCWSTR, LHCATALOG_ENTRY *);
 typedef DWORD (WINAPI *PFN_ENUM_DIRECTORY)(LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
 typedef BOOL (WINAPI *PFN_INDEX_DIRECTORY)(LPCWSTR, LPCWSTR, BOOL, LPDWORD);
 typedef BOOL (WINAPI *PFN_STORE_REMOVE)(LPCWSTR, LPCWSTR);
+typedef BOOL (WINAPI *PFN_PRUNE_DIRECTORY)(LPCWSTR, LPCWSTR, LPDWORD);
 typedef DWORD (WINAPI *PFN_SEARCH_STORE)(LPCWSTR, LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
 
 static BOOL CALLBACK
@@ -51,6 +52,7 @@ func_longhorncatalog(void)
     PFN_ENUM_DIRECTORY EnumerateDirectory;
     PFN_INDEX_DIRECTORY IndexDirectory;
     PFN_STORE_REMOVE StoreRemove;
+    PFN_PRUNE_DIRECTORY PruneDirectory;
     PFN_SEARCH_STORE SearchStore;
     WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], WorkDir[MAX_PATH], FilePath[MAX_PATH];
     WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH], BadStorePath[MAX_PATH];
@@ -73,6 +75,7 @@ func_longhorncatalog(void)
     EnumerateDirectory = (PFN_ENUM_DIRECTORY)GetProcAddress(Module, "LhCatalogEnumerateDirectory");
     IndexDirectory = (PFN_INDEX_DIRECTORY)GetProcAddress(Module, "LhCatalogIndexDirectory");
     StoreRemove = (PFN_STORE_REMOVE)GetProcAddress(Module, "LhCatalogStoreRemove");
+    PruneDirectory = (PFN_PRUNE_DIRECTORY)GetProcAddress(Module, "LhCatalogPruneDirectory");
     SearchStore = (PFN_SEARCH_STORE)GetProcAddress(Module, "LhCatalogSearchStore");
     ok(StoreAppend != NULL, "LhCatalogStoreAppend export missing\n");
     ok(EnumerateStore != NULL, "LhCatalogEnumerateStore export missing\n");
@@ -82,7 +85,7 @@ func_longhorncatalog(void)
     ok(StoreRemove != NULL, "LhCatalogStoreRemove export missing\n");
     ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
-        !IndexDirectory || !StoreRemove || !SearchStore)
+        !IndexDirectory || !StoreRemove || !PruneDirectory || !SearchStore)
         goto Cleanup;
 
     PathLength = GetTempPathW(MAX_PATH, TempPath);
