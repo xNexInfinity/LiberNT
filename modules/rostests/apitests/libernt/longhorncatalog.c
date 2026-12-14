@@ -3,6 +3,7 @@
 
 #define LHCATALOG_NAME_MAX 260
 #define LHCATALOG_PATH_MAX MAX_PATH
+#pragma pack(push, 4)
 typedef struct _LHCATALOG_ENTRY {
     WCHAR Name[LHCATALOG_NAME_MAX];
     WCHAR Path[LHCATALOG_PATH_MAX];
@@ -12,6 +13,7 @@ typedef struct _LHCATALOG_ENTRY {
     DWORD Attributes;
     BOOL IsDirectory;
 } LHCATALOG_ENTRY;
+#pragma pack(pop)
 
 typedef BOOL (WINAPI *PFN_STORE_APPEND)(LPCWSTR, const LHCATALOG_ENTRY *);
 typedef DWORD (WINAPI *PFN_ENUM_STORE)(LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
@@ -153,9 +155,18 @@ func_longhorncatalog(void)
     ok(Indexed == 1, "Expected one indexed file, got %lu\n", Indexed);
 
     SearchCount = 0;
-    ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 3,
-       "Expected three search matches after indexing\n");
-    ok(SearchCount == 3, "Search callback saw %lu entries after indexing\n", SearchCount);
+    ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 1,
+       "Expected one current search result after upsert\n");
+    ok(SearchCount == 1, "Search callback saw %lu entries after indexing\n", SearchCount);
+
+    Indexed = 0;
+    ok(IndexDirectory(StorePath, WorkDir, TRUE, &Indexed),
+       "Repeated indexing failed: %lu\n", GetLastError());
+    ok(Indexed == 1, "Expected one entry on repeated indexing, got %lu\n", Indexed);
+    SearchCount = 0;
+    ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 1,
+       "Repeated indexing created duplicate records\n");
+    ok(SearchCount == 1, "Search callback saw %lu entries after repeated indexing\n", SearchCount);
 
 Cleanup:
     if (HaveFile)
