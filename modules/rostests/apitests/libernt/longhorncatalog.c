@@ -56,6 +56,8 @@ func_longhorncatalog(void)
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory)
         goto Cleanup;
 
+    ZeroMemory(StorePath, sizeof(StorePath));
+    ZeroMemory(FilePath, sizeof(FilePath));
     PathLength = GetTempPathW(MAX_PATH, TempPath);
     ok(PathLength != 0 && PathLength < MAX_PATH, "GetTempPathW failed\n");
     if (PathLength == 0 || PathLength >= MAX_PATH)
