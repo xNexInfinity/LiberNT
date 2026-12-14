@@ -33,7 +33,6 @@ func_longhorncatalog(void)
     PFN_ENUM_STORE EnumerateStore;
     PFN_GET_ENTRY GetEntry;
     WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], FilePath[MAX_PATH];
-    WCHAR TempFile[MAX_PATH];
     HANDLE File;
     DWORD Written, Count = 0;
     LHCATALOG_ENTRY Entry;
