@@ -20,6 +20,49 @@ typedef struct _LH_STORE_RECORD {
 } LH_STORE_RECORD;
 #pragma pack(pop)
 
+static HANDLE
+LhAcquireStoreLock(LPCWSTR StorePath)
+{
+    WCHAR FullPath[MAX_PATH], MutexName[64];
+    DWORD Length, Index, Hash = 2166136261UL;
+    HANDLE Mutex;
+    DWORD WaitResult;
+
+    Length = GetFullPathNameW(StorePath, MAX_PATH, FullPath, NULL);
+    if (!Length || Length >= MAX_PATH) {
+        if (Length >= MAX_PATH) SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return NULL;
+    }
+    CharUpperBuffW(FullPath, Length);
+    for (Index = 0; Index < Length; ++Index) {
+        Hash ^= (BYTE)(FullPath[Index] & 0xFF);
+        Hash *= 16777619UL;
+        Hash ^= (BYTE)(FullPath[Index] >> 8);
+        Hash *= 16777619UL;
+    }
+    wsprintfW(MutexName, L"Local\\LiberNT.LonghornCatalog.%08lX", Hash);
+    Mutex = CreateMutexW(NULL, FALSE, MutexName);
+    if (!Mutex)
+        return NULL;
+    WaitResult = WaitForSingleObject(Mutex, INFINITE);
+    if (WaitResult != WAIT_OBJECT_0 && WaitResult != WAIT_ABANDONED) {
+        DWORD Error = GetLastError();
+        CloseHandle(Mutex);
+        SetLastError(Error);
+        return NULL;
+    }
+    return Mutex;
+}
+
+static VOID
+LhReleaseStoreLock(HANDLE Mutex)
+{
+    if (Mutex) {
+        ReleaseMutex(Mutex);
+        CloseHandle(Mutex);
+    }
+}
+
 static BOOL
 LhReadExact(HANDLE File, PVOID Buffer, DWORD Length, LPDWORD TotalRead)
 {
@@ -111,7 +154,7 @@ LhValidateRecords(HANDLE File)
 BOOL WINAPI
 LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
 {
-    HANDLE File;
+    HANDLE File, Lock;
     LARGE_INTEGER End;
     LH_STORE_RECORD Record;
     BOOL Result;
@@ -123,9 +166,14 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
         SetLastError(ERROR_INVALID_DATA);
         return FALSE;
     }
+    Lock = LhAcquireStoreLock(StorePath);
+    if (!Lock) return FALSE;
     File = CreateFileW(StorePath, GENERIC_READ | GENERIC_WRITE, 0, NULL,
                        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (File == INVALID_HANDLE_VALUE) return FALSE;
+    if (File == INVALID_HANDLE_VALUE) {
+        LhReleaseStoreLock(Lock);
+        return FALSE;
+    }
     Result = LhCheckStore(File, TRUE) && LhValidateRecords(File);
     if (Result) {
         End.QuadPart = 0;
@@ -138,6 +186,7 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
         Result = LhWriteExact(File, &Record, sizeof(Record)) && FlushFileBuffers(File);
     }
     CloseHandle(File);
+    LhReleaseStoreLock(Lock);
     return Result;
 }
 
@@ -149,6 +198,7 @@ LhCatalogRewrite(LPCWSTR StorePath, LPCWSTR EntryPath,
     WCHAR TempDirectory[MAX_PATH], TempPath[MAX_PATH], *Slash;
     DWORD PathLength, EntryPathLength, SourceError = ERROR_SUCCESS, Error = ERROR_SUCCESS;
     HANDLE Source = INVALID_HANDLE_VALUE, Target = INVALID_HANDLE_VALUE;
+    HANDLE Lock = NULL;
     LARGE_INTEGER Size, Position;
     LH_STORE_HEADER Header;
     LH_STORE_RECORD Record;
@@ -180,6 +230,11 @@ LhCatalogRewrite(LPCWSTR StorePath, LPCWSTR EntryPath,
     if (!GetTempFileNameW(TempDirectory, L"lhu", 0, TempPath))
         return FALSE;
     HaveTemp = TRUE;
+    Lock = LhAcquireStoreLock(FullStorePath);
+    if (!Lock) {
+        DeleteFileW(TempPath);
+        return FALSE;
+    }
 
     Source = CreateFileW(FullStorePath, GENERIC_READ, 0, NULL, OPEN_EXISTING,
                          FILE_ATTRIBUTE_NORMAL, NULL);
@@ -253,6 +308,7 @@ Cleanup:
         if (Error != ERROR_SUCCESS)
             SetLastError(Error);
     }
+    LhReleaseStoreLock(Lock);
     return Result;
 }
 
@@ -275,7 +331,7 @@ LhCatalogStoreRemove(LPCWSTR StorePath, LPCWSTR EntryPath)
 DWORD WINAPI
 LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context)
 {
-    HANDLE File;
+    HANDLE File, Lock;
     LH_STORE_RECORD Record;
     LARGE_INTEGER Size, Position;
     DWORD Count = 0;
@@ -283,22 +339,30 @@ LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVO
         SetLastError(ERROR_INVALID_PARAMETER);
         return (DWORD)-1;
     }
+    Lock = LhAcquireStoreLock(StorePath);
+    if (!Lock) return (DWORD)-1;
     File = CreateFileW(StorePath, GENERIC_READ, FILE_SHARE_READ, NULL,
                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (File == INVALID_HANDLE_VALUE) return (DWORD)-1;
+    if (File == INVALID_HANDLE_VALUE) {
+        LhReleaseStoreLock(Lock);
+        return (DWORD)-1;
+    }
     if (!LhCheckStore(File, FALSE) || !LhValidateRecords(File) ||
         !GetFileSizeEx(File, &Size)) {
         CloseHandle(File);
+        LhReleaseStoreLock(Lock);
         return (DWORD)-1;
     }
     Position.QuadPart = sizeof(LH_STORE_HEADER);
     if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN)) {
         CloseHandle(File);
+        LhReleaseStoreLock(Lock);
         return (DWORD)-1;
     }
     while (Position.QuadPart < Size.QuadPart) {
         if (!LhReadExact(File, &Record, sizeof(Record), NULL)) {
             CloseHandle(File);
+            LhReleaseStoreLock(Lock);
             return (DWORD)-1;
         }
         ++Count;
@@ -306,6 +370,7 @@ LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVO
         if (!Callback(&Record.Entry, Context)) break;
     }
     CloseHandle(File);
+    LhReleaseStoreLock(Lock);
     return Count;
 }
 
