@@ -138,8 +138,16 @@ LhCatalogPruneDirectory(LPCWSTR StorePath, LPCWSTR Directory, LPDWORD RemovedCou
     lstrcpynW(Context.Root, Root, LHCATALOG_PATH_MAX);
     Context.RootLength = Length;
     Result = LhCatalogEnumerateStore(StorePath, LhCollectPrunePath, &Context);
-    if (Result == (DWORD)-1 || Context.Error != ERROR_SUCCESS) {
-        DWORD Error = Context.Error ? Context.Error : GetLastError();
+    if (Result == (DWORD)-1) {
+        DWORD Error = GetLastError();
+        if (Error == ERROR_FILE_NOT_FOUND || Error == ERROR_PATH_NOT_FOUND)
+            return TRUE;
+        if (Context.Paths) HeapFree(GetProcessHeap(), 0, Context.Paths);
+        SetLastError(Error);
+        return FALSE;
+    }
+    if (Context.Error != ERROR_SUCCESS) {
+        DWORD Error = Context.Error;
         if (Context.Paths) HeapFree(GetProcessHeap(), 0, Context.Paths);
         SetLastError(Error);
         return FALSE;
