@@ -141,8 +141,9 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     return Result;
 }
 
-BOOL WINAPI
-LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
+static BOOL
+LhCatalogRewrite(LPCWSTR StorePath, LPCWSTR EntryPath,
+                 const LHCATALOG_ENTRY *Entry, BOOL Remove)
 {
     WCHAR FullStorePath[MAX_PATH], TempDirectory[MAX_PATH], TempPath[MAX_PATH];
     WCHAR *Slash;
@@ -153,7 +154,8 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     LH_STORE_RECORD Record;
     BOOL Result = FALSE, HaveTemp = FALSE;
 
-    if (!StorePath || !StorePath[0] || !Entry || !LhValidEntry(Entry)) {
+    if (!StorePath || !StorePath[0] || !EntryPath || !EntryPath[0] ||
+        (!Remove && (!Entry || !LhValidEntry(Entry)))) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
@@ -191,10 +193,12 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
             goto Cleanup;
         Result = LhWriteExact(Target, &Header, sizeof(Header));
         if (Result) {
-            Record.Magic = LH_RECORD_MAGIC;
-            Record.RecordSize = sizeof(Record);
-            CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
-            Result = LhWriteExact(Target, &Record, sizeof(Record));
+            if (!Remove) {
+                Record.Magic = LH_RECORD_MAGIC;
+                Record.RecordSize = sizeof(Record);
+                CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
+                Result = LhWriteExact(Target, &Record, sizeof(Record));
+            }
         }
     } else {
         if (!LhCheckStore(Source, FALSE) || !LhValidateRecords(Source) ||
@@ -208,16 +212,20 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
         while (Position.QuadPart < Size.QuadPart) {
             if (!LhReadExact(Source, &Record, sizeof(Record), NULL))
                 goto Cleanup;
-            if (CompareStringOrdinal(Record.Entry.Path, -1, Entry->Path, -1, TRUE) != CSTR_EQUAL) {
+            if (CompareStringOrdinal(Record.Entry.Path, -1, EntryPath, -1, TRUE) != CSTR_EQUAL) {
                 if (!LhWriteExact(Target, &Record, sizeof(Record)))
                     goto Cleanup;
             }
             Position.QuadPart += sizeof(Record);
         }
-        Record.Magic = LH_RECORD_MAGIC;
-        Record.RecordSize = sizeof(Record);
-        CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
-        Result = LhWriteExact(Target, &Record, sizeof(Record));
+        if (!Remove) {
+            Record.Magic = LH_RECORD_MAGIC;
+            Record.RecordSize = sizeof(Record);
+            CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
+            Result = LhWriteExact(Target, &Record, sizeof(Record));
+        } else {
+            Result = TRUE;
+        }
     }
 
     if (Result)
@@ -239,6 +247,22 @@ Cleanup:
             SetLastError(Error);
     }
     return Result;
+}
+
+BOOL WINAPI
+LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
+{
+    if (!Entry) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    return LhCatalogRewrite(StorePath, Entry->Path, Entry, FALSE);
+}
+
+BOOL WINAPI
+LhCatalogStoreRemove(LPCWSTR StorePath, LPCWSTR EntryPath)
+{
+    return LhCatalogRewrite(StorePath, EntryPath, NULL, TRUE);
 }
 
 DWORD WINAPI
