@@ -129,7 +129,10 @@ LhValidateRecords(HANDLE File)
     Position.QuadPart = sizeof(LH_STORE_HEADER);
     if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN)) return FALSE;
     while (Position.QuadPart < Size.QuadPart) {
-        if (!LhReadExact(File, &Record, sizeof(Record), NULL)) return FALSE;
+        if (!LhReadExact(File, &Record, sizeof(Record), NULL)) {
+            SetLastError(ERROR_FILE_INVALID);
+            return FALSE;
+        }
         if (Record.Magic != LH_RECORD_MAGIC || Record.RecordSize != sizeof(Record) ||
             !LhValidEntry(&Record.Entry)) {
             SetLastError(ERROR_FILE_INVALID);
