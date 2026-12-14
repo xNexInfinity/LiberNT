@@ -29,7 +29,7 @@ LhAcquireStoreLock(LPCWSTR StorePath)
         SetLastError(ERROR_INVALID_PARAMETER);
         return NULL;
     }
-    /* A single process-wide lock prevents cross-store lock-order deadlocks. */
+    /* A single named lock serializes catalog I/O and avoids cross-store lock ordering. */
     Mutex = CreateMutexW(NULL, FALSE, L"Local\\LiberNT.LonghornCatalog.Lock");
     if (!Mutex)
         return NULL;
