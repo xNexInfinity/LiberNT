@@ -88,16 +88,23 @@ LhCatalogWatchDirectory(LPCWSTR StorePath, LPCWSTR Directory,
         CloseHandle(DirectoryHandle);
         return FALSE;
     }
-    ZeroMemory(&Overlapped, sizeof(Overlapped));
-    Overlapped.hEvent = ChangeEvent;
     WaitHandles[0] = StopEvent;
     WaitHandles[1] = ChangeEvent;
+
+    {
+        DWORD Indexed, Removed;
+        if (!LhCatalogIndexDirectory(StorePath, Root, Recursive, &Indexed) ||
+            !LhCatalogPruneDirectory(StorePath, Root, &Removed))
+            goto Cleanup;
+    }
 
     for (;;) {
         DWORD WaitResult;
         DWORD Filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
                        FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE |
                        FILE_NOTIFY_CHANGE_CREATION | FILE_NOTIFY_CHANGE_ATTRIBUTES;
+        ZeroMemory(&Overlapped, sizeof(Overlapped));
+        Overlapped.hEvent = ChangeEvent;
         ResetEvent(ChangeEvent);
         if (!ReadDirectoryChangesW(DirectoryHandle, Buffer, sizeof(Buffer), Recursive,
                                    Filter, NULL, &Overlapped, NULL)) {
@@ -144,9 +151,6 @@ LhCatalogWatchDirectory(LPCWSTR StorePath, LPCWSTR Directory,
     }
 
 Cleanup:
-    if (GetLastError() != ERROR_SUCCESS && !Result) {
-        /* Preserve the I/O error from the operation that stopped the watcher. */
-    }
     CloseHandle(ChangeEvent);
     CloseHandle(DirectoryHandle);
     return Result;
