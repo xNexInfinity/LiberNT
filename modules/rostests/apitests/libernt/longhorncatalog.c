@@ -20,6 +20,7 @@ typedef DWORD (WINAPI *PFN_ENUM_STORE)(LPCWSTR, BOOL (CALLBACK *)(const LHCATALO
 typedef BOOL (WINAPI *PFN_GET_ENTRY)(LPCWSTR, LHCATALOG_ENTRY *);
 typedef DWORD (WINAPI *PFN_ENUM_DIRECTORY)(LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
 typedef BOOL (WINAPI *PFN_INDEX_DIRECTORY)(LPCWSTR, LPCWSTR, BOOL, LPDWORD);
+typedef BOOL (WINAPI *PFN_STORE_REMOVE)(LPCWSTR, LPCWSTR);
 typedef DWORD (WINAPI *PFN_SEARCH_STORE)(LPCWSTR, LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
 
 static BOOL CALLBACK
@@ -49,6 +50,7 @@ func_longhorncatalog(void)
     PFN_GET_ENTRY GetEntry;
     PFN_ENUM_DIRECTORY EnumerateDirectory;
     PFN_INDEX_DIRECTORY IndexDirectory;
+    PFN_STORE_REMOVE StoreRemove;
     PFN_SEARCH_STORE SearchStore;
     WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], WorkDir[MAX_PATH], FilePath[MAX_PATH];
     WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH];
@@ -70,15 +72,17 @@ func_longhorncatalog(void)
     GetEntry = (PFN_GET_ENTRY)GetProcAddress(Module, "LhCatalogGetEntry");
     EnumerateDirectory = (PFN_ENUM_DIRECTORY)GetProcAddress(Module, "LhCatalogEnumerateDirectory");
     IndexDirectory = (PFN_INDEX_DIRECTORY)GetProcAddress(Module, "LhCatalogIndexDirectory");
+    StoreRemove = (PFN_STORE_REMOVE)GetProcAddress(Module, "LhCatalogStoreRemove");
     SearchStore = (PFN_SEARCH_STORE)GetProcAddress(Module, "LhCatalogSearchStore");
     ok(StoreAppend != NULL, "LhCatalogStoreAppend export missing\n");
     ok(EnumerateStore != NULL, "LhCatalogEnumerateStore export missing\n");
     ok(GetEntry != NULL, "LhCatalogGetEntry export missing\n");
     ok(EnumerateDirectory != NULL, "LhCatalogEnumerateDirectory export missing\n");
     ok(IndexDirectory != NULL, "LhCatalogIndexDirectory export missing\n");
+    ok(StoreRemove != NULL, "LhCatalogStoreRemove export missing\n");
     ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
-        !IndexDirectory || !SearchStore)
+        !IndexDirectory || !StoreRemove || !SearchStore)
         goto Cleanup;
 
     PathLength = GetTempPathW(MAX_PATH, TempPath);
@@ -200,6 +204,13 @@ func_longhorncatalog(void)
     ok(SearchStore(StorePath, NestedEntry.Name, CountEntry, &SearchCount) == 1,
        "Recursive indexing missed the nested file\n");
     ok(SearchCount == 1, "Nested search callback saw %lu entries\n", SearchCount);
+
+    ok(StoreRemove(StorePath, NestedEntry.Path),
+       "Could not remove nested entry from catalog: %lu\n", GetLastError());
+    SearchCount = 0;
+    ok(SearchStore(StorePath, NestedEntry.Name, CountEntry, &SearchCount) == 0,
+       "Removed entry remained searchable\n");
+    ok(SearchCount == 0, "Removed entry callback was invoked\n");
 
     Indexed = 0;
     ok(IndexDirectory(StorePath, WorkDir, TRUE, &Indexed),
