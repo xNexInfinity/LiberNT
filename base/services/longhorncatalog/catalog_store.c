@@ -145,9 +145,9 @@ static BOOL
 LhCatalogRewrite(LPCWSTR StorePath, LPCWSTR EntryPath,
                  const LHCATALOG_ENTRY *Entry, BOOL Remove)
 {
-    WCHAR FullStorePath[MAX_PATH], TempDirectory[MAX_PATH], TempPath[MAX_PATH];
-    WCHAR *Slash;
-    DWORD PathLength, SourceError = ERROR_SUCCESS, Error = ERROR_SUCCESS;
+    WCHAR FullStorePath[MAX_PATH], FullEntryPath[MAX_PATH];
+    WCHAR TempDirectory[MAX_PATH], TempPath[MAX_PATH], *Slash;
+    DWORD PathLength, EntryPathLength, SourceError = ERROR_SUCCESS, Error = ERROR_SUCCESS;
     HANDLE Source = INVALID_HANDLE_VALUE, Target = INVALID_HANDLE_VALUE;
     LARGE_INTEGER Size, Position;
     LH_STORE_HEADER Header;
@@ -163,6 +163,11 @@ LhCatalogRewrite(LPCWSTR StorePath, LPCWSTR EntryPath,
     PathLength = GetFullPathNameW(StorePath, MAX_PATH, FullStorePath, NULL);
     if (PathLength == 0 || PathLength >= MAX_PATH) {
         if (PathLength >= MAX_PATH) SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+    EntryPathLength = GetFullPathNameW(EntryPath, MAX_PATH, FullEntryPath, NULL);
+    if (EntryPathLength == 0 || EntryPathLength >= MAX_PATH) {
+        if (EntryPathLength >= MAX_PATH) SetLastError(ERROR_FILENAME_EXCED_RANGE);
         return FALSE;
     }
     lstrcpynW(TempDirectory, FullStorePath, MAX_PATH);
@@ -189,8 +194,10 @@ LhCatalogRewrite(LPCWSTR StorePath, LPCWSTR EntryPath,
     Header.Version = LH_STORE_VERSION;
     Header.HeaderSize = sizeof(Header);
     if (Source == INVALID_HANDLE_VALUE) {
-        if (SourceError != ERROR_FILE_NOT_FOUND && SourceError != ERROR_PATH_NOT_FOUND)
+        if (SourceError != ERROR_FILE_NOT_FOUND && SourceError != ERROR_PATH_NOT_FOUND) {
+            SetLastError(SourceError);
             goto Cleanup;
+        }
         Result = LhWriteExact(Target, &Header, sizeof(Header));
         if (Result) {
             if (!Remove) {
@@ -212,7 +219,7 @@ LhCatalogRewrite(LPCWSTR StorePath, LPCWSTR EntryPath,
         while (Position.QuadPart < Size.QuadPart) {
             if (!LhReadExact(Source, &Record, sizeof(Record), NULL))
                 goto Cleanup;
-            if (CompareStringOrdinal(Record.Entry.Path, -1, EntryPath, -1, TRUE) != CSTR_EQUAL) {
+            if (CompareStringOrdinal(Record.Entry.Path, -1, FullEntryPath, -1, TRUE) != CSTR_EQUAL) {
                 if (!LhWriteExact(Target, &Record, sizeof(Record)))
                     goto Cleanup;
             }
