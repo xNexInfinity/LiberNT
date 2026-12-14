@@ -80,7 +80,6 @@ LhValidateRecords(HANDLE File)
 {
     LARGE_INTEGER Size, Position;
     LH_STORE_RECORD Record;
-    DWORD Read;
 
     if (!GetFileSizeEx(File, &Size))
         return FALSE;
@@ -94,17 +93,15 @@ LhValidateRecords(HANDLE File)
     if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN))
         return FALSE;
 
-    while (LhReadExact(File, &Record, sizeof(Record), &Read)) {
+    while (Position.QuadPart < Size.QuadPart) {
+        if (!LhReadExact(File, &Record, sizeof(Record), NULL))
+            return FALSE;
         if (Record.Magic != LH_RECORD_MAGIC ||
             Record.RecordSize != sizeof(Record)) {
             SetLastError(ERROR_FILE_INVALID);
             return FALSE;
         }
-    }
-
-    if (Read != 0) {
-        SetLastError(ERROR_FILE_INVALID);
-        return FALSE;
+        Position.QuadPart += sizeof(Record);
     }
     return TRUE;
 }
@@ -152,7 +149,8 @@ LhCatalogEnumerateStore(
 {
     HANDLE File;
     LH_STORE_RECORD Record;
-    DWORD Read, Count = 0;
+    LARGE_INTEGER Size, Position;
+    DWORD Count = 0;
 
     if (!StorePath || !Callback || !StorePath[0]) {
         SetLastError(ERROR_INVALID_PARAMETER);
@@ -161,37 +159,42 @@ LhCatalogEnumerateStore(
 
     File = CreateFileW(StorePath, GENERIC_READ, FILE_SHARE_READ, NULL,
                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (File == INVALID_HANDLE_VALUE) return (DWORD)-1;
+    if (File == INVALID_HANDLE_VALUE)
+        return (DWORD)-1;
 
-    if (!LhCheckStore(File, FALSE)) {
+    if (!LhCheckStore(File, FALSE) || !GetFileSizeEx(File, &Size)) {
         CloseHandle(File);
         return (DWORD)-1;
     }
 
-    {
-        LARGE_INTEGER Start;
-        Start.QuadPart = sizeof(LH_STORE_HEADER);
-        if (!SetFilePointerEx(File, Start, NULL, FILE_BEGIN)) {
-            CloseHandle(File);
-            return (DWORD)-1;
-        }
+    if (Size.QuadPart < sizeof(LH_STORE_HEADER) ||
+        ((Size.QuadPart - sizeof(LH_STORE_HEADER)) % sizeof(LH_STORE_RECORD)) != 0) {
+        SetLastError(ERROR_FILE_INVALID);
+        CloseHandle(File);
+        return (DWORD)-1;
     }
 
-    for (;;) {
-        if (!LhReadExact(File, &Record, sizeof(Record), &Read)) {
-            if (Read == 0) break;
-            SetLastError(ERROR_FILE_INVALID);
-            Count = (DWORD)-1;
-            break;
+    Position.QuadPart = sizeof(LH_STORE_HEADER);
+    if (!SetFilePointerEx(File, Position, NULL, FILE_BEGIN)) {
+        CloseHandle(File);
+        return (DWORD)-1;
+    }
+
+    while (Position.QuadPart < Size.QuadPart) {
+        if (!LhReadExact(File, &Record, sizeof(Record), NULL)) {
+            CloseHandle(File);
+            return (DWORD)-1;
         }
         if (Record.Magic != LH_RECORD_MAGIC ||
             Record.RecordSize != sizeof(Record)) {
             SetLastError(ERROR_FILE_INVALID);
-            Count = (DWORD)-1;
-            break;
+            CloseHandle(File);
+            return (DWORD)-1;
         }
         ++Count;
-        if (!Callback(&Record.Entry, Context)) break;
+        Position.QuadPart += sizeof(Record);
+        if (!Callback(&Record.Entry, Context))
+            break;
     }
 
     CloseHandle(File);
