@@ -302,8 +302,10 @@ func_longhorncatalog(void)
                     Sleep(100);
                 }
                 ok(SearchCount == 1, "Watcher did not index newly created file\n");
-                ok(DeleteFileW(WatchFile), "Could not delete watcher test file\n");
-                HaveWatchFile = FALSE;
+                if (DeleteFileW(WatchFile))
+                    HaveWatchFile = FALSE;
+                else
+                    ok(FALSE, "Could not delete watcher test file\n");
                 for (Indexed = 0; Indexed < 50; ++Indexed) {
                     SearchCount = 0;
                     SearchStore(StorePath, L"watch.tmp", CountEntry, &SearchCount);
@@ -317,7 +319,8 @@ func_longhorncatalog(void)
             ok(FALSE, "Watcher test path too long\n");
         }
         SetEvent(StopEvent);
-        WaitForSingleObject(WatchThread, 5000);
+        ok(WaitForSingleObject(WatchThread, 5000) == WAIT_OBJECT_0,
+           "Watcher thread did not stop\n");
         ok(WatchContext.Result, "Watcher did not stop cleanly: %lu\n", GetLastError());
         CloseHandle(WatchThread);
         WatchThread = NULL;
