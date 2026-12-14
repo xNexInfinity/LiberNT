@@ -21,7 +21,7 @@ LhWatchBuildPath(LPCWSTR Root, DWORD RootLength,
 }
 
 static BOOL
-LhWatchUpdatePath(LPCWSTR StorePath, LPCWSTR FullPath, DWORD Action)
+LhWatchUpdatePath(LPCWSTR StorePath, LPCWSTR FullPath, DWORD Action, BOOL Recursive)
 {
     DWORD Attributes;
     LHCATALOG_ENTRY Entry;
@@ -44,7 +44,8 @@ LhWatchUpdatePath(LPCWSTR StorePath, LPCWSTR FullPath, DWORD Action)
     }
     if (!LhCatalogStoreUpsert(StorePath, &Entry))
         return FALSE;
-    if (Entry.IsDirectory && !(Entry.Attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+    if (Recursive && Entry.IsDirectory &&
+        !(Entry.Attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
         DWORD Indexed;
         return LhCatalogIndexDirectory(StorePath, FullPath, TRUE, &Indexed);
     }
@@ -154,7 +155,7 @@ LhCatalogWatchDirectory(LPCWSTR StorePath, LPCWSTR Directory,
                 NameChars = Notify->FileNameLength / sizeof(WCHAR);
                 if (!LhWatchBuildPath(Root, RootLength, Notify->FileName,
                                       NameChars, FullPath) ||
-                    !LhWatchUpdatePath(StorePath, FullPath, Notify->Action))
+                    !LhWatchUpdatePath(StorePath, FullPath, Notify->Action, Recursive))
                     goto Cleanup;
                 if (!Notify->NextEntryOffset)
                     break;
