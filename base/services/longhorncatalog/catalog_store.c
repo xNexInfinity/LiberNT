@@ -130,6 +130,97 @@ LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     return Result;
 }
 
+BOOL WINAPI
+LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
+{
+    WCHAR FullStorePath[MAX_PATH], TempDirectory[MAX_PATH], TempPath[MAX_PATH];
+    WCHAR *Slash;
+    DWORD PathLength;
+    HANDLE Source = INVALID_HANDLE_VALUE, Target = INVALID_HANDLE_VALUE;
+    LARGE_INTEGER Size, Position;
+    LH_STORE_HEADER Header;
+    LH_STORE_RECORD Record;
+    BOOL Result = FALSE, HaveTemp = FALSE;
+
+    if (!StorePath || !StorePath[0] || !Entry || !Entry->Name[0] || !Entry->Path[0]) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    PathLength = GetFullPathNameW(StorePath, MAX_PATH, FullStorePath, NULL);
+    if (PathLength == 0 || PathLength >= MAX_PATH) {
+        if (PathLength >= MAX_PATH) SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+    lstrcpynW(TempDirectory, FullStorePath, MAX_PATH);
+    Slash = wcsrchr(TempDirectory, L'\\');
+    if (!Slash) {
+        SetLastError(ERROR_INVALID_NAME);
+        return FALSE;
+    }
+    Slash[1] = UNICODE_NULL;
+    if (!GetTempFileNameW(TempDirectory, L"lhu", 0, TempPath))
+        return FALSE;
+    HaveTemp = TRUE;
+
+    Source = CreateFileW(FullStorePath, GENERIC_READ, 0, NULL, OPEN_EXISTING,
+                         FILE_ATTRIBUTE_NORMAL, NULL);
+    Target = CreateFileW(TempPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, NULL);
+    if (Target == INVALID_HANDLE_VALUE)
+        goto Cleanup;
+
+    Header.Magic = LH_STORE_MAGIC;
+    Header.Version = LH_STORE_VERSION;
+    Header.HeaderSize = sizeof(Header);
+    if (Source == INVALID_HANDLE_VALUE) {
+        DWORD Error = GetLastError();
+        if (Error != ERROR_FILE_NOT_FOUND && Error != ERROR_PATH_NOT_FOUND)
+            goto Cleanup;
+        Result = LhWriteExact(Target, &Header, sizeof(Header));
+        if (Result) {
+            Record.Magic = LH_RECORD_MAGIC;
+            Record.RecordSize = sizeof(Record);
+            CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
+            Result = LhWriteExact(Target, &Record, sizeof(Record));
+        }
+    } else {
+        if (!LhCheckStore(Source, FALSE) || !LhValidateRecords(Source) ||
+            !GetFileSizeEx(Source, &Size))
+            goto Cleanup;
+        if (!LhWriteExact(Target, &Header, sizeof(Header)))
+            goto Cleanup;
+        Position.QuadPart = sizeof(LH_STORE_HEADER);
+        if (!SetFilePointerEx(Source, Position, NULL, FILE_BEGIN))
+            goto Cleanup;
+        while (Position.QuadPart < Size.QuadPart) {
+            if (!LhReadExact(Source, &Record, sizeof(Record), NULL))
+                goto Cleanup;
+            if (CompareStringOrdinal(Record.Entry.Path, -1, Entry->Path, -1, TRUE) != CSTR_EQUAL) {
+                if (!LhWriteExact(Target, &Record, sizeof(Record)))
+                    goto Cleanup;
+            }
+            Position.QuadPart += sizeof(Record);
+        }
+        Record.Magic = LH_RECORD_MAGIC;
+        Record.RecordSize = sizeof(Record);
+        CopyMemory(&Record.Entry, Entry, sizeof(*Entry));
+        Result = LhWriteExact(Target, &Record, sizeof(Record));
+    }
+
+    if (Result)
+        Result = FlushFileBuffers(Target);
+Cleanup:
+    if (Source != INVALID_HANDLE_VALUE) CloseHandle(Source);
+    if (Target != INVALID_HANDLE_VALUE) CloseHandle(Target);
+    if (Result)
+        Result = MoveFileExW(TempPath, FullStorePath,
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!Result && HaveTemp)
+        DeleteFileW(TempPath);
+    return Result;
+}
+
 DWORD WINAPI
 LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context)
 {
