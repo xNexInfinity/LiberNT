@@ -110,8 +110,6 @@ func_longhorncatalog(void)
     ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
     ok(PruneDirectory != NULL, "LhCatalogPruneDirectory export missing\n");
     ok(WatchDirectory != NULL, "LhCatalogWatchDirectory export missing\n");
-    ok(PruneDirectory != NULL, "LhCatalogPruneDirectory export missing\n");
-    ok(WatchDirectory != NULL, "LhCatalogWatchDirectory export missing\n");
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
         !IndexDirectory || !StoreRemove || !PruneDirectory || !WatchDirectory || !SearchStore)
         goto Cleanup;
@@ -329,8 +327,10 @@ func_longhorncatalog(void)
 Cleanup:
     if (WatchThread) {
         if (StopEvent) SetEvent(StopEvent);
-        WaitForSingleObject(WatchThread, 5000);
-        CloseHandle(WatchThread);
+        if (WaitForSingleObject(WatchThread, 5000) == WAIT_OBJECT_0)
+            CloseHandle(WatchThread);
+        else
+            skip("Watcher thread did not exit during cleanup; leaving its handle open\\n");
     }
     if (StopEvent) CloseHandle(StopEvent);
     if (HaveWatchFile) DeleteFileW(WatchFile);
