@@ -1,6 +1,7 @@
 
 list(APPEND SOURCE
     imageroot.c
+    longhorncatalog.c
     setupfont.c
     stagedir.c
     timezone.c
