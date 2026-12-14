@@ -35,6 +35,8 @@ LHCATALOG_API BOOL WINAPI LhCatalogStoreRemove(LPCWSTR StorePath, LPCWSTR EntryP
 LHCATALOG_API DWORD WINAPI LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context);
 /* Index a directory tree into the catalog. Reparse points are not followed. */
 LHCATALOG_API BOOL WINAPI LhCatalogIndexDirectory(LPCWSTR StorePath, LPCWSTR Directory, BOOL Recursive, LPDWORD IndexedCount);
+/* Remove catalog records below Directory when their filesystem paths no longer exist. */
+LHCATALOG_API BOOL WINAPI LhCatalogPruneDirectory(LPCWSTR StorePath, LPCWSTR Directory, LPDWORD RemovedCount);
 /* Case-insensitive substring search over stored entry names and paths. */
 LHCATALOG_API DWORD WINAPI LhCatalogSearchStore(LPCWSTR StorePath, LPCWSTR SearchText, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context);
 #ifdef __cplusplus
