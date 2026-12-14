@@ -53,13 +53,13 @@ func_longhorncatalog(void)
     PFN_STORE_REMOVE StoreRemove;
     PFN_SEARCH_STORE SearchStore;
     WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], WorkDir[MAX_PATH], FilePath[MAX_PATH];
-    WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH];
+    WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH], BadStorePath[MAX_PATH];
     HANDLE File;
     DWORD Written = 0, Count = 0, SearchCount = 0, DirectoryCount = 0;
     DWORD Indexed = 0, StopCount = 0, PathLength;
     LHCATALOG_ENTRY Entry, NestedEntry;
     BOOL HaveStore = FALSE, HaveFile = FALSE, HaveWorkDir = FALSE;
-    BOOL HaveSubDir = FALSE, HaveNestedFile = FALSE;
+    BOOL HaveSubDir = FALSE, HaveNestedFile = FALSE, HaveBadStore = FALSE;
 
     Module = LoadLibraryW(L"longhorncatalog.dll");
     if (!Module) {
@@ -238,5 +238,7 @@ Cleanup:
         RemoveDirectoryW(WorkDir);
     if (HaveStore)
         DeleteFileW(StorePath);
+    if (HaveBadStore)
+        DeleteFileW(BadStorePath);
     FreeLibrary(Module);
 }
