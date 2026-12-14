@@ -1,5 +1,6 @@
 add_library(longhorncatalog MODULE
     catalog.c
+    catalog_store.c
     catalog.rc)
 
 set_module_type(longhorncatalog win32dll UNICODE)
