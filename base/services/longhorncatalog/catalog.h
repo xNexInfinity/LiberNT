@@ -1,8 +1,8 @@
 /*
  * Longhorn-inspired metadata catalog API.
  *
- * This is an independent implementation. It does not use leaked Microsoft
- * source code and does not replace the filesystem or its on-disk format.
+ * Independent implementation; it does not use leaked Microsoft source code
+ * and does not replace the filesystem or its on-disk format.
  */
 #pragma once
 
@@ -13,6 +13,12 @@ extern "C" {
 #endif
 
 #define LHCATALOG_NAME_MAX 260
+
+#if defined(LHCATALOG_BUILD)
+#define LHCATALOG_API __declspec(dllexport)
+#else
+#define LHCATALOG_API __declspec(dllimport)
+#endif
 
 typedef struct _LHCATALOG_ENTRY
 {
@@ -29,10 +35,22 @@ typedef BOOL (CALLBACK *LHCATALOG_ENUM_CALLBACK)(
     PVOID Context);
 
 /*
- * Enumerate one directory (non-recursively). Return the number of entries
- * delivered, or (DWORD)-1 on an enumeration error.
+ * Query metadata for one file or directory.
+ * Returns TRUE on success; FALSE on failure (GetLastError has the cause).
  */
-DWORD WINAPI LhCatalogEnumerateDirectory(
+LHCATALOG_API BOOL WINAPI
+LhCatalogGetEntry(
+    LPCWSTR Path,
+    PLHCATALOG_ENTRY Entry);
+
+/*
+ * Enumerate one directory (non-recursively).
+ * Returns the number of entries delivered, or (DWORD)-1 on error.
+ * If the callback returns FALSE, enumeration stops and the delivered count
+ * is returned normally.
+ */
+LHCATALOG_API DWORD WINAPI
+LhCatalogEnumerateDirectory(
     LPCWSTR Directory,
     LHCATALOG_ENUM_CALLBACK Callback,
     PVOID Context);
