@@ -12,6 +12,8 @@ Independent metadata catalog component for LiberNT. It uses Win32 filesystem API
 - `LhCatalogEnumerateStore`: enumerate validated persistent records.
 - `LhCatalogSearchStore`: case-insensitive substring search over names and paths.
 - `LhCatalogIndexDirectory`: index a directory tree recursively or one level; reparse points are not traversed.
+- `LhCatalogPruneDirectory`: remove stale records below a directory when their paths no longer exist.
+- `LhCatalogWatchDirectory`: maintain a live catalog using asynchronous directory change notifications; the caller supplies a stop event.
 
 The persistent format uses a versioned header, fixed-size records, and explicit 4-byte structure packing so the record layout does not depend on the compiler's default 64-bit alignment. Reads validate the header, record signatures, sizes, and string termination. Upserts write a replacement file in the same directory and replace the old catalog only after flushing the new file.
 
@@ -22,11 +24,11 @@ The catalog format is currently version 2. It is an experimental format, not a s
 ## Current boundaries
 
 - This is a metadata catalog layered over existing filesystems, not an NTFS driver or a replacement filesystem.
-- Indexing is explicit; no background service or filesystem change watcher is installed yet.
+- Indexing can be explicit or maintained by a caller-owned watcher thread. The library does not install or manage a system service; applications must start and stop the watcher.
 - Search is a case-insensitive substring scan, not a full-text index or query language.
 - An indexing failure can leave a partially updated catalog; transactions across an entire directory tree are not implemented.
 - The catalog does not yet provide relationships, security descriptors, alternate streams, or recovery from a damaged catalog.
 - A recursive index operation is bounded to 64 directory levels and skips reparse points to avoid traversal loops.
-- API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive nested indexing, path removal, and repeated-index deduplication. They still need a real build and runtime execution.
+- API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive nested indexing, path removal, stale-record pruning, repeated-index deduplication, and live create/delete notifications. They still need a real build and runtime execution.
 
 This implementation is independent work. It does not contain leaked Microsoft source and is not the original WinFS.
