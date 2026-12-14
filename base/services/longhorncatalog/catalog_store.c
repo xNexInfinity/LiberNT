@@ -1,5 +1,6 @@
 #define LHCATALOG_BUILD
 #include <windows.h>
+#include <wchar.h>
 #include "catalog.h"
 
 #define LH_STORE_MAGIC 0x43484C4CUL
@@ -135,7 +136,7 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
 {
     WCHAR FullStorePath[MAX_PATH], TempDirectory[MAX_PATH], TempPath[MAX_PATH];
     WCHAR *Slash;
-    DWORD PathLength;
+    DWORD PathLength, SourceError = ERROR_SUCCESS;
     HANDLE Source = INVALID_HANDLE_VALUE, Target = INVALID_HANDLE_VALUE;
     LARGE_INTEGER Size, Position;
     LH_STORE_HEADER Header;
@@ -165,6 +166,8 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
 
     Source = CreateFileW(FullStorePath, GENERIC_READ, 0, NULL, OPEN_EXISTING,
                          FILE_ATTRIBUTE_NORMAL, NULL);
+    if (Source == INVALID_HANDLE_VALUE)
+        SourceError = GetLastError();
     Target = CreateFileW(TempPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                          FILE_ATTRIBUTE_NORMAL, NULL);
     if (Target == INVALID_HANDLE_VALUE)
@@ -174,8 +177,7 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     Header.Version = LH_STORE_VERSION;
     Header.HeaderSize = sizeof(Header);
     if (Source == INVALID_HANDLE_VALUE) {
-        DWORD Error = GetLastError();
-        if (Error != ERROR_FILE_NOT_FOUND && Error != ERROR_PATH_NOT_FOUND)
+        if (SourceError != ERROR_FILE_NOT_FOUND && SourceError != ERROR_PATH_NOT_FOUND)
             goto Cleanup;
         Result = LhWriteExact(Target, &Header, sizeof(Header));
         if (Result) {
