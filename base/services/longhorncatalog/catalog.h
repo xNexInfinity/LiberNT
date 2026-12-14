@@ -29,6 +29,7 @@ typedef BOOL (CALLBACK *LHCATALOG_ENUM_CALLBACK)(const LHCATALOG_ENTRY *, PVOID)
 LHCATALOG_API BOOL WINAPI LhCatalogGetEntry(LPCWSTR Path, PLHCATALOG_ENTRY Entry);
 LHCATALOG_API DWORD WINAPI LhCatalogEnumerateDirectory(LPCWSTR Directory, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context);
 LHCATALOG_API BOOL WINAPI LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry);
+LHCATALOG_API BOOL WINAPI LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry);
 LHCATALOG_API DWORD WINAPI LhCatalogEnumerateStore(LPCWSTR StorePath, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context);
 /* Index a directory tree into the append-only catalog. Reparse points are not followed. */
 LHCATALOG_API BOOL WINAPI LhCatalogIndexDirectory(LPCWSTR StorePath, LPCWSTR Directory, BOOL Recursive, LPDWORD IndexedCount);
