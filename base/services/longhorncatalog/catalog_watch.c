@@ -26,18 +26,23 @@ LhWatchUpdatePath(LPCWSTR StorePath, LPCWSTR FullPath, DWORD Action, BOOL Recurs
     DWORD Attributes;
     LHCATALOG_ENTRY Entry;
     if (Action == FILE_ACTION_REMOVED || Action == FILE_ACTION_RENAMED_OLD_NAME) {
-        LhCatalogStoreRemove(StorePath, FullPath);
+        if (!LhCatalogStoreRemove(StorePath, FullPath))
+            return FALSE;
         Attributes = GetFileAttributesW(FullPath);
-        if (Attributes == INVALID_FILE_ATTRIBUTES)
-            LhCatalogPruneDirectory(StorePath, FullPath, NULL);
+        if (Attributes == INVALID_FILE_ATTRIBUTES) {
+            DWORD Error = GetLastError();
+            if (Error == ERROR_FILE_NOT_FOUND || Error == ERROR_PATH_NOT_FOUND)
+                return LhCatalogPruneDirectory(StorePath, FullPath, NULL);
+            SetLastError(Error);
+            return FALSE;
+        }
         return TRUE;
     }
 
     if (!LhCatalogGetEntry(FullPath, &Entry)) {
         DWORD Error = GetLastError();
         if (Error == ERROR_FILE_NOT_FOUND || Error == ERROR_PATH_NOT_FOUND) {
-            LhCatalogStoreRemove(StorePath, FullPath);
-            return TRUE;
+            return LhCatalogStoreRemove(StorePath, FullPath);
         }
         SetLastError(Error);
         return FALSE;
