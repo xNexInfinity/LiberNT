@@ -2,6 +2,7 @@ add_library(longhorncatalog MODULE
     catalog.c
     catalog_store.c
     catalog_index.c
+    catalog_watch.c
     catalog.rc)
 
 set_module_type(longhorncatalog win32dll UNICODE)
