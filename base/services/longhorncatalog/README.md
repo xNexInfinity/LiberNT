@@ -16,5 +16,5 @@ The store has a magic value, format version, and fixed-size records. Appends are
 - No automatic background indexing or filesystem watcher.
 - No query language, full-text search, relationship model, or WinFS-compatible disk format.
 - The current store is a prototype serialization format, not yet a stable public format.
-- Build and runtime tests have not yet been run.
+- An API test now exercises metadata lookup, two persistent appends, and enumeration; it has not yet been built or run.
 - This is not Microsoft's original WinFS and contains no leaked source.
