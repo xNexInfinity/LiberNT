@@ -132,11 +132,12 @@ func_longhorncatalog(void)
     if (!HaveSubDir)
         goto Cleanup;
 
-    if (!GetTempFileNameW(SubDir, L"lhn", 0, NestedFile)) {
-        ok(FALSE, "Could not create nested test file\n");
+    lstrcpynW(NestedFile, SubDir, MAX_PATH);
+    if (lstrlenW(NestedFile) + lstrlenW(L"\\child.tmp") >= MAX_PATH) {
+        ok(FALSE, "Nested test file path is too long\n");
         goto Cleanup;
     }
-    HaveNestedFile = TRUE;
+    lstrcatW(NestedFile, L"\\child.tmp");
 
     File = CreateFileW(FilePath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                        FILE_ATTRIBUTE_NORMAL, NULL);
@@ -154,6 +155,7 @@ func_longhorncatalog(void)
     ok(File != INVALID_HANDLE_VALUE, "Could not open nested test file\n");
     if (File == INVALID_HANDLE_VALUE)
         goto Cleanup;
+    HaveNestedFile = TRUE;
     Written = 0;
     ok(WriteFile(File, "nested", 6, &Written, NULL) && Written == 6,
        "Could not write nested test data\n");
@@ -220,6 +222,10 @@ func_longhorncatalog(void)
     ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 1,
        "Repeated indexing created duplicate records\n");
     ok(SearchCount == 1, "Search callback saw %lu entries after repeated indexing\n", SearchCount);
+    SearchCount = 0;
+    ok(SearchStore(StorePath, NestedEntry.Name, CountEntry, &SearchCount) == 1,
+       "Repeated indexing failed to restore the nested entry\n");
+    ok(SearchCount == 1, "Nested entry was not restored after reindexing\n");
 
 Cleanup:
     if (HaveFile)
