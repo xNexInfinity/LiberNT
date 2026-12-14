@@ -28,7 +28,7 @@ LhWatchUpdatePath(LPCWSTR StorePath, LPCWSTR FullPath, DWORD Action)
     if (Action == FILE_ACTION_REMOVED || Action == FILE_ACTION_RENAMED_OLD_NAME) {
         LhCatalogStoreRemove(StorePath, FullPath);
         Attributes = GetFileAttributesW(FullPath);
-        if (Action == FILE_ACTION_REMOVED && Attributes == INVALID_FILE_ATTRIBUTES)
+        if (Attributes == INVALID_FILE_ATTRIBUTES)
             LhCatalogPruneDirectory(StorePath, FullPath, NULL);
         return TRUE;
     }
@@ -134,18 +134,36 @@ LhCatalogWatchDirectory(LPCWSTR StorePath, LPCWSTR Directory,
         }
 
         if (BytesReturned) {
-            FILE_NOTIFY_INFORMATION *Notify = (FILE_NOTIFY_INFORMATION *)Buffer;
+            DWORD Offset = 0;
             for (;;) {
+                FILE_NOTIFY_INFORMATION *Notify;
                 WCHAR FullPath[LHCATALOG_PATH_MAX];
-                DWORD NameChars = Notify->FileNameLength / sizeof(WCHAR);
+                DWORD NameChars;
+                if (Offset > BytesReturned ||
+                    BytesReturned - Offset < sizeof(FILE_NOTIFY_INFORMATION)) {
+                    SetLastError(ERROR_INVALID_DATA);
+                    goto Cleanup;
+                }
+                Notify = (FILE_NOTIFY_INFORMATION *)(Buffer + Offset);
+                if ((Notify->FileNameLength % sizeof(WCHAR)) != 0 ||
+                    Notify->FileNameLength > BytesReturned - Offset -
+                                             FIELD_OFFSET(FILE_NOTIFY_INFORMATION, FileName)) {
+                    SetLastError(ERROR_INVALID_DATA);
+                    goto Cleanup;
+                }
+                NameChars = Notify->FileNameLength / sizeof(WCHAR);
                 if (!LhWatchBuildPath(Root, RootLength, Notify->FileName,
                                       NameChars, FullPath) ||
                     !LhWatchUpdatePath(StorePath, FullPath, Notify->Action))
                     goto Cleanup;
                 if (!Notify->NextEntryOffset)
                     break;
-                Notify = (FILE_NOTIFY_INFORMATION *)((BYTE *)Notify +
-                                                       Notify->NextEntryOffset);
+                if (Notify->NextEntryOffset < FIELD_OFFSET(FILE_NOTIFY_INFORMATION, FileName) ||
+                    Notify->NextEntryOffset > BytesReturned - Offset) {
+                    SetLastError(ERROR_INVALID_DATA);
+                    goto Cleanup;
+                }
+                Offset += Notify->NextEntryOffset;
             }
         }
     }
