@@ -52,11 +52,10 @@ func_longhorncatalog(void)
     PFN_SEARCH_STORE SearchStore;
     WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], WorkDir[MAX_PATH], FilePath[MAX_PATH];
     WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH];
-    LHCATALOG_ENTRY NestedEntry;
     HANDLE File;
     DWORD Written = 0, Count = 0, SearchCount = 0, DirectoryCount = 0;
     DWORD Indexed = 0, StopCount = 0, PathLength;
-    LHCATALOG_ENTRY Entry;
+    LHCATALOG_ENTRY Entry, NestedEntry;
     BOOL HaveStore = FALSE, HaveFile = FALSE, HaveWorkDir = FALSE;
     BOOL HaveSubDir = FALSE, HaveNestedFile = FALSE;
 
@@ -118,6 +117,23 @@ func_longhorncatalog(void)
     if (!HaveFile)
         goto Cleanup;
 
+    lstrcpynW(SubDir, WorkDir, MAX_PATH);
+    if (lstrlenW(SubDir) + lstrlenW(L"\\nested") >= MAX_PATH) {
+        ok(FALSE, "Nested directory path is too long\n");
+        goto Cleanup;
+    }
+    lstrcatW(SubDir, L"\\nested");
+    HaveSubDir = CreateDirectoryW(SubDir, NULL);
+    ok(HaveSubDir, "Could not create nested test directory\n");
+    if (!HaveSubDir)
+        goto Cleanup;
+
+    if (!GetTempFileNameW(SubDir, L"lhn", 0, NestedFile)) {
+        ok(FALSE, "Could not create nested test file\n");
+        goto Cleanup;
+    }
+    HaveNestedFile = TRUE;
+
     File = CreateFileW(FilePath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                        FILE_ATTRIBUTE_NORMAL, NULL);
     ok(File != INVALID_HANDLE_VALUE, "CreateFile failed: %lu\n", GetLastError());
@@ -129,11 +145,30 @@ func_longhorncatalog(void)
     if (Written != 12)
         goto Cleanup;
 
-    ok(GetEntry(FilePath, &Entry), "LhCatalogGetEntry failed: %lu\n", GetLastError());
-    if (!Entry.Path[0] || Entry.Size != 12) {
-        ok(FALSE, "Metadata path or size is incorrect\n");
+    File = CreateFileW(NestedFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(File != INVALID_HANDLE_VALUE, "Could not open nested test file\n");
+    if (File == INVALID_HANDLE_VALUE)
+        goto Cleanup;
+    Written = 0;
+    ok(WriteFile(File, "nested", 6, &Written, NULL) && Written == 6,
+       "Could not write nested test data\n");
+    CloseHandle(File);
+    if (Written != 6)
+        goto Cleanup;
+
+    if (!GetEntry(FilePath, &Entry)) {
+        ok(FALSE, "LhCatalogGetEntry failed: %lu\n", GetLastError());
         goto Cleanup;
     }
+    if (!GetEntry(NestedFile, &NestedEntry)) {
+        ok(FALSE, "LhCatalogGetEntry for nested file failed: %lu\n", GetLastError());
+        goto Cleanup;
+    }
+    ok(Entry.Path[0] != UNICODE_NULL && Entry.Size == 12,
+       "Metadata path or size is incorrect\n");
+    ok(NestedEntry.Path[0] != UNICODE_NULL && NestedEntry.Size == 6,
+       "Nested metadata path or size is incorrect\n");
 
     ok(StoreAppend(StorePath, &Entry), "First append failed: %lu\n", GetLastError());
     ok(StoreAppend(StorePath, &Entry), "Second append failed: %lu\n", GetLastError());
@@ -151,21 +186,25 @@ func_longhorncatalog(void)
 
     ok(EnumerateDirectory(WorkDir, CountEntry, &DirectoryCount) != (DWORD)-1,
        "Directory enumeration failed: %lu\n", GetLastError());
-    ok(DirectoryCount >= 1, "Expected an entry in the work directory\n");
+    ok(DirectoryCount == 2, "Expected one file and one directory, got %lu\n", DirectoryCount);
 
     ok(IndexDirectory(StorePath, WorkDir, TRUE, &Indexed),
        "Recursive indexing failed: %lu\n", GetLastError());
-    ok(Indexed == 1, "Expected one indexed file, got %lu\n", Indexed);
+    ok(Indexed == 3, "Expected three indexed entries, got %lu\n", Indexed);
 
     SearchCount = 0;
     ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 1,
        "Expected one current search result after upsert\n");
     ok(SearchCount == 1, "Search callback saw %lu entries after indexing\n", SearchCount);
+    SearchCount = 0;
+    ok(SearchStore(StorePath, NestedEntry.Name, CountEntry, &SearchCount) == 1,
+       "Recursive indexing missed the nested file\n");
+    ok(SearchCount == 1, "Nested search callback saw %lu entries\n", SearchCount);
 
     Indexed = 0;
     ok(IndexDirectory(StorePath, WorkDir, TRUE, &Indexed),
        "Repeated indexing failed: %lu\n", GetLastError());
-    ok(Indexed == 1, "Expected one entry on repeated indexing, got %lu\n", Indexed);
+    ok(Indexed == 3, "Expected three entries on repeated indexing, got %lu\n", Indexed);
     SearchCount = 0;
     ok(SearchStore(StorePath, Entry.Name, CountEntry, &SearchCount) == 1,
        "Repeated indexing created duplicate records\n");
