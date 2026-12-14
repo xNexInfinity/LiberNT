@@ -23,6 +23,24 @@ typedef BOOL (WINAPI *PFN_INDEX_DIRECTORY)(LPCWSTR, LPCWSTR, BOOL, LPDWORD);
 typedef BOOL (WINAPI *PFN_STORE_REMOVE)(LPCWSTR, LPCWSTR);
 typedef BOOL (WINAPI *PFN_PRUNE_DIRECTORY)(LPCWSTR, LPCWSTR, LPDWORD);
 typedef DWORD (WINAPI *PFN_SEARCH_STORE)(LPCWSTR, LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
+typedef BOOL (WINAPI *PFN_WATCH_DIRECTORY)(LPCWSTR, LPCWSTR, HANDLE, BOOL);
+
+typedef struct _WATCH_TEST_CONTEXT {
+    PFN_WATCH_DIRECTORY Watch;
+    WCHAR StorePath[MAX_PATH];
+    WCHAR Directory[MAX_PATH];
+    HANDLE StopEvent;
+    BOOL Result;
+} WATCH_TEST_CONTEXT;
+
+static DWORD WINAPI
+RunCatalogWatcher(PVOID Parameter)
+{
+    WATCH_TEST_CONTEXT *Context = (WATCH_TEST_CONTEXT *)Parameter;
+    Context->Result = Context->Watch(Context->StorePath, Context->Directory,
+                                     Context->StopEvent, TRUE);
+    return 0;
+}
 
 static BOOL CALLBACK
 CountEntry(const LHCATALOG_ENTRY *Entry, PVOID Context)
@@ -54,6 +72,10 @@ func_longhorncatalog(void)
     PFN_STORE_REMOVE StoreRemove;
     PFN_PRUNE_DIRECTORY PruneDirectory;
     PFN_SEARCH_STORE SearchStore;
+    PFN_WATCH_DIRECTORY WatchDirectory;
+    WATCH_TEST_CONTEXT WatchContext;
+    HANDLE WatchThread = NULL, StopEvent = NULL;
+    WCHAR WatchFile[MAX_PATH];
     WCHAR TempPath[MAX_PATH], StorePath[MAX_PATH], WorkDir[MAX_PATH], FilePath[MAX_PATH];
     WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH], BadStorePath[MAX_PATH];
     HANDLE File;
@@ -76,6 +98,7 @@ func_longhorncatalog(void)
     IndexDirectory = (PFN_INDEX_DIRECTORY)GetProcAddress(Module, "LhCatalogIndexDirectory");
     StoreRemove = (PFN_STORE_REMOVE)GetProcAddress(Module, "LhCatalogStoreRemove");
     PruneDirectory = (PFN_PRUNE_DIRECTORY)GetProcAddress(Module, "LhCatalogPruneDirectory");
+    WatchDirectory = (PFN_WATCH_DIRECTORY)GetProcAddress(Module, "LhCatalogWatchDirectory");
     SearchStore = (PFN_SEARCH_STORE)GetProcAddress(Module, "LhCatalogSearchStore");
     ok(StoreAppend != NULL, "LhCatalogStoreAppend export missing\n");
     ok(EnumerateStore != NULL, "LhCatalogEnumerateStore export missing\n");
@@ -85,7 +108,7 @@ func_longhorncatalog(void)
     ok(StoreRemove != NULL, "LhCatalogStoreRemove export missing\n");
     ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
-        !IndexDirectory || !StoreRemove || !PruneDirectory || !SearchStore)
+        !IndexDirectory || !StoreRemove || !PruneDirectory || !WatchDirectory || !SearchStore)
         goto Cleanup;
 
     PathLength = GetTempPathW(MAX_PATH, TempPath);
