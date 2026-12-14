@@ -154,9 +154,15 @@ LhCatalogPruneDirectory(LPCWSTR StorePath, LPCWSTR Directory, LPDWORD RemovedCou
     }
     for (Index = 0; Index < Context.Count; ++Index) {
         if (GetFileAttributesW(Context.Paths[Index]) == INVALID_FILE_ATTRIBUTES) {
+            DWORD Error = GetLastError();
+            if (Error != ERROR_FILE_NOT_FOUND && Error != ERROR_PATH_NOT_FOUND) {
+                if (Context.Paths) HeapFree(GetProcessHeap(), 0, Context.Paths);
+                SetLastError(Error);
+                return FALSE;
+            }
             if (!LhCatalogStoreRemove(StorePath, Context.Paths[Index])) {
-                DWORD Error = GetLastError();
-                HeapFree(GetProcessHeap(), 0, Context.Paths);
+                Error = GetLastError();
+                if (Context.Paths) HeapFree(GetProcessHeap(), 0, Context.Paths);
                 SetLastError(Error);
                 return FALSE;
             }
