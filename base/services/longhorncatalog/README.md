@@ -8,6 +8,7 @@ Independent metadata catalog component for LiberNT. It uses Win32 filesystem API
 - `LhCatalogEnumerateDirectory`: enumerate one directory level.
 - `LhCatalogStoreAppend`: append a historical metadata snapshot.
 - `LhCatalogStoreUpsert`: atomically replace the stored record for a path.
+- `LhCatalogStoreRemove`: atomically remove a stored path.
 - `LhCatalogEnumerateStore`: enumerate validated persistent records.
 - `LhCatalogSearchStore`: case-insensitive substring search over names and paths.
 - `LhCatalogIndexDirectory`: index a directory tree recursively or one level; reparse points are not traversed.
@@ -26,6 +27,6 @@ The catalog format is currently version 2. It is an experimental format, not a s
 - An indexing failure can leave a partially updated catalog; transactions across an entire directory tree are not implemented.
 - The catalog does not yet provide relationships, security descriptors, alternate streams, or recovery from a damaged catalog.
 - A recursive index operation is bounded to 64 directory levels and skips reparse points to avoid traversal loops.
-- API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive indexing, and repeated-index deduplication. They still need a real build and runtime execution.
+- API regression tests cover metadata lookup, persistence, enumeration, search, callback cancellation, recursive nested indexing, path removal, and repeated-index deduplication. They still need a real build and runtime execution.
 
 This implementation is independent work. It does not contain leaked Microsoft source and is not the original WinFS.
