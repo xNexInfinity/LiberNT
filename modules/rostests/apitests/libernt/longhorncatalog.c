@@ -99,7 +99,7 @@ func_longhorncatalog(void)
     LHCATALOG_ENTRY Entry, NestedEntry;
     BOOL HaveStore = FALSE, HaveFile = FALSE, HaveWorkDir = FALSE;
     BOOL HaveSubDir = FALSE, HaveNestedFile = FALSE, HaveBadStore = FALSE;
-    BOOL HaveWatchFile = FALSE;
+    BOOL HaveWatchFile = FALSE, HaveRenamedWatchFile = FALSE;
 
     Module = LoadLibraryW(L"longhorncatalog.dll");
     if (!Module) {
@@ -340,6 +340,7 @@ func_longhorncatalog(void)
                     lstrcatW(RenamedWatchFile, L"\\\\watch-renamed.tmp");
                     if (MoveFileW(WatchFile, RenamedWatchFile)) {
                         HaveWatchFile = FALSE;
+                        HaveRenamedWatchFile = TRUE;
                         for (Indexed = 0; Indexed < 50; ++Indexed) {
                             SearchCount = 0;
                             SearchStore(StorePath, L"watch-renamed.tmp", CountEntry, &SearchCount);
@@ -348,6 +349,7 @@ func_longhorncatalog(void)
                         }
                         ok(SearchCount == 1, "Watcher did not index renamed file\\n");
                         if (DeleteFileW(RenamedWatchFile)) {
+                            HaveRenamedWatchFile = FALSE;
                             for (Indexed = 0; Indexed < 50; ++Indexed) {
                                 SearchCount = 0;
                                 SearchStore(StorePath, L"watch-renamed.tmp", CountEntry, &SearchCount);
@@ -386,6 +388,7 @@ Cleanup:
     }
     if (StopEvent) CloseHandle(StopEvent);
     if (HaveWatchFile) DeleteFileW(WatchFile);
+    if (HaveRenamedWatchFile) DeleteFileW(RenamedWatchFile);
     if (HaveFile)
         DeleteFileW(FilePath);
     if (HaveNestedFile)
