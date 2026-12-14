@@ -146,7 +146,7 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
 {
     WCHAR FullStorePath[MAX_PATH], TempDirectory[MAX_PATH], TempPath[MAX_PATH];
     WCHAR *Slash;
-    DWORD PathLength, SourceError = ERROR_SUCCESS;
+    DWORD PathLength, SourceError = ERROR_SUCCESS, Error = ERROR_SUCCESS;
     HANDLE Source = INVALID_HANDLE_VALUE, Target = INVALID_HANDLE_VALUE;
     LARGE_INTEGER Size, Position;
     LH_STORE_HEADER Header;
@@ -223,13 +223,21 @@ LhCatalogStoreUpsert(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry)
     if (Result)
         Result = FlushFileBuffers(Target);
 Cleanup:
+    if (!Result)
+        Error = GetLastError();
     if (Source != INVALID_HANDLE_VALUE) CloseHandle(Source);
     if (Target != INVALID_HANDLE_VALUE) CloseHandle(Target);
     if (Result)
         Result = MoveFileExW(TempPath, FullStorePath,
                              MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-    if (!Result && HaveTemp)
-        DeleteFileW(TempPath);
+    if (!Result) {
+        if (Result == FALSE && Error == ERROR_SUCCESS)
+            Error = GetLastError();
+        if (HaveTemp)
+            DeleteFileW(TempPath);
+        if (Error != ERROR_SUCCESS)
+            SetLastError(Error);
+    }
     return Result;
 }
 
