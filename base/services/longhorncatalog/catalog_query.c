@@ -40,6 +40,9 @@ LhQueryPathPrefix(LPCWSTR Path, LPCWSTR Prefix)
     if (!Prefix || !Prefix[0])
         return TRUE;
     Length = (DWORD)lstrlenW(Prefix);
+    if (Length >= LHCATALOG_PATH_MAX ||
+        (DWORD)lstrlenW(Path) < Length)
+        return FALSE;
     if (CompareStringOrdinal(Path, Length, Prefix, Length, TRUE) != CSTR_EQUAL)
         return FALSE;
     if (Path[Length] == UNICODE_NULL)
