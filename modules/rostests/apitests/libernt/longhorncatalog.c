@@ -3,6 +3,12 @@
 
 #define LHCATALOG_NAME_MAX 260
 #define LHCATALOG_PATH_MAX MAX_PATH
+#define LHCATALOG_QUERY_INCLUDE_FILES       0x00000001UL
+#define LHCATALOG_QUERY_INCLUDE_DIRECTORIES 0x00000002UL
+#define LHCATALOG_QUERY_MIN_SIZE            0x00000004UL
+#define LHCATALOG_QUERY_MAX_SIZE            0x00000008UL
+#define LHCATALOG_QUERY_MIN_WRITE_TIME      0x00000010UL
+#define LHCATALOG_QUERY_MAX_WRITE_TIME      0x00000020UL
 #pragma pack(push, 4)
 typedef struct _LHCATALOG_ENTRY {
     WCHAR Name[LHCATALOG_NAME_MAX];
@@ -13,6 +19,17 @@ typedef struct _LHCATALOG_ENTRY {
     DWORD Attributes;
     BOOL IsDirectory;
 } LHCATALOG_ENTRY;
+typedef struct _LHCATALOG_QUERY {
+    DWORD Flags;
+    LPCWSTR NameContains;
+    LPCWSTR PathPrefix;
+    DWORD RequiredAttributes;
+    DWORD ExcludedAttributes;
+    ULONGLONG MinimumSize;
+    ULONGLONG MaximumSize;
+    FILETIME MinimumLastWriteTime;
+    FILETIME MaximumLastWriteTime;
+} LHCATALOG_QUERY;
 #pragma pack(pop)
 
 typedef BOOL (WINAPI *PFN_STORE_APPEND)(LPCWSTR, const LHCATALOG_ENTRY *);
@@ -23,6 +40,7 @@ typedef BOOL (WINAPI *PFN_INDEX_DIRECTORY)(LPCWSTR, LPCWSTR, BOOL, LPDWORD);
 typedef BOOL (WINAPI *PFN_STORE_REMOVE)(LPCWSTR, LPCWSTR);
 typedef BOOL (WINAPI *PFN_PRUNE_DIRECTORY)(LPCWSTR, LPCWSTR, LPDWORD);
 typedef DWORD (WINAPI *PFN_SEARCH_STORE)(LPCWSTR, LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
+typedef DWORD (WINAPI *PFN_QUERY_STORE)(LPCWSTR, const LHCATALOG_QUERY *, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
 typedef BOOL (WINAPI *PFN_WATCH_DIRECTORY)(LPCWSTR, LPCWSTR, HANDLE, BOOL);
 
 typedef struct _WATCH_TEST_CONTEXT {
@@ -86,6 +104,7 @@ func_longhorncatalog(void)
     PFN_STORE_REMOVE StoreRemove;
     PFN_PRUNE_DIRECTORY PruneDirectory;
     PFN_SEARCH_STORE SearchStore;
+    PFN_QUERY_STORE QueryStore;
     PFN_WATCH_DIRECTORY WatchDirectory;
     WATCH_TEST_CONTEXT WatchContext;
     HANDLE WatchThread = NULL, StopEvent = NULL;
@@ -95,7 +114,8 @@ func_longhorncatalog(void)
     WCHAR SubDir[MAX_PATH], NestedFile[MAX_PATH], BadStorePath[MAX_PATH];
     HANDLE File;
     DWORD Written = 0, Count = 0, SearchCount = 0, DirectoryCount = 0;
-    DWORD Indexed = 0, StopCount = 0, PathLength;
+    DWORD Indexed = 0, StopCount = 0, PathLength, QueryCount = 0;
+    LHCATALOG_QUERY Query;
     LHCATALOG_ENTRY Entry, NestedEntry;
     BOOL HaveStore = FALSE, HaveFile = FALSE, HaveWorkDir = FALSE;
     BOOL HaveSubDir = FALSE, HaveNestedFile = FALSE, HaveBadStore = FALSE;
@@ -116,6 +136,7 @@ func_longhorncatalog(void)
     PruneDirectory = (PFN_PRUNE_DIRECTORY)GetProcAddress(Module, "LhCatalogPruneDirectory");
     WatchDirectory = (PFN_WATCH_DIRECTORY)GetProcAddress(Module, "LhCatalogWatchDirectory");
     SearchStore = (PFN_SEARCH_STORE)GetProcAddress(Module, "LhCatalogSearchStore");
+    QueryStore = (PFN_QUERY_STORE)GetProcAddress(Module, "LhCatalogQueryStore");
     ok(StoreAppend != NULL, "LhCatalogStoreAppend export missing\n");
     ok(EnumerateStore != NULL, "LhCatalogEnumerateStore export missing\n");
     ok(GetEntry != NULL, "LhCatalogGetEntry export missing\n");
@@ -123,10 +144,11 @@ func_longhorncatalog(void)
     ok(IndexDirectory != NULL, "LhCatalogIndexDirectory export missing\n");
     ok(StoreRemove != NULL, "LhCatalogStoreRemove export missing\n");
     ok(SearchStore != NULL, "LhCatalogSearchStore export missing\n");
+    ok(QueryStore != NULL, "LhCatalogQueryStore export missing\n");
     ok(PruneDirectory != NULL, "LhCatalogPruneDirectory export missing\n");
     ok(WatchDirectory != NULL, "LhCatalogWatchDirectory export missing\n");
     if (!StoreAppend || !EnumerateStore || !GetEntry || !EnumerateDirectory ||
-        !IndexDirectory || !StoreRemove || !PruneDirectory || !WatchDirectory || !SearchStore)
+        !IndexDirectory || !StoreRemove || !PruneDirectory || !WatchDirectory || !SearchStore || !QueryStore)
         goto Cleanup;
 
     PathLength = GetTempPathW(MAX_PATH, TempPath);
@@ -250,6 +272,24 @@ func_longhorncatalog(void)
     ok(SearchStore(StorePath, NestedEntry.Name, CountEntry, &SearchCount) == 1,
        "Recursive indexing missed the nested file\n");
     ok(SearchCount == 1, "Nested search callback saw %lu entries\n", SearchCount);
+
+    ZeroMemory(&Query, sizeof(Query));
+    Query.Flags = LHCATALOG_QUERY_INCLUDE_FILES | LHCATALOG_QUERY_MIN_SIZE;
+    Query.NameContains = L".tmp";
+    Query.PathPrefix = WorkDir;
+    Query.MinimumSize = 10;
+    QueryCount = 0;
+    ok(QueryStore(StorePath, &Query, CountEntry, &QueryCount) == 1,
+       "Structured query should return only the matching file\n");
+    ok(QueryCount == 1, "Structured query callback saw %lu entries\n", QueryCount);
+
+    Query.Flags = LHCATALOG_QUERY_INCLUDE_DIRECTORIES;
+    Query.NameContains = NULL;
+    Query.MinimumSize = 0;
+    QueryCount = 0;
+    ok(QueryStore(StorePath, &Query, CountEntry, &QueryCount) == 1,
+       "Directory-only query should return one directory\n");
+    ok(QueryCount == 1, "Directory query callback saw %lu entries\n", QueryCount);
 
     ok(StoreRemove(StorePath, NestedEntry.Path),
        "Could not remove nested entry from catalog: %lu\n", GetLastError());
