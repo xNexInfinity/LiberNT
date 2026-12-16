@@ -11,6 +11,21 @@ Independent metadata catalog component for LiberNT. It uses Win32 filesystem API
 - `LhCatalogStoreRemove`: atomically remove a stored path.
 - `LhCatalogEnumerateStore`: enumerate validated persistent records.
 - `LhCatalogSearchStore`: case-insensitive substring search over names and paths.
+
+- `LhCatalogQueryStore`: filter records by name substring, path prefix, file/directory kind, required or excluded attributes, inclusive size bounds, and inclusive last-write-time bounds. Query fields are opt-in through flags; an unset file-kind mask includes both files and directories.
+
+Example query:
+```c
+LHCATALOG_QUERY Query = {0};
+Query.Flags = LHCATALOG_QUERY_INCLUDE_FILES |
+              LHCATALOG_QUERY_MIN_SIZE |
+              LHCATALOG_QUERY_MAX_SIZE;
+Query.NameContains = L".txt";
+Query.MinimumSize = 1024;
+Query.MaximumSize = 1024 * 1024;
+LhCatalogQueryStore(StorePath, &Query, Callback, Context);
+```
+
 - `LhCatalogIndexDirectory`: index a directory tree recursively or one level; reparse points are not traversed.
 - `LhCatalogPruneDirectory`: remove stale records below a directory when their paths no longer exist.
 - `LhCatalogWatchDirectory`: maintain a live catalog using asynchronous directory change notifications; the caller supplies a stop event.
