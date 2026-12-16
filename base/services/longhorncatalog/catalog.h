@@ -26,6 +26,26 @@ typedef struct _LHCATALOG_ENTRY {
 } LHCATALOG_ENTRY, *PLHCATALOG_ENTRY;
 #pragma pack(pop)
 typedef BOOL (CALLBACK *LHCATALOG_ENUM_CALLBACK)(const LHCATALOG_ENTRY *, PVOID);
+
+#define LHCATALOG_QUERY_INCLUDE_FILES       0x00000001UL
+#define LHCATALOG_QUERY_INCLUDE_DIRECTORIES 0x00000002UL
+#define LHCATALOG_QUERY_MIN_SIZE            0x00000004UL
+#define LHCATALOG_QUERY_MAX_SIZE            0x00000008UL
+#define LHCATALOG_QUERY_MIN_WRITE_TIME      0x00000010UL
+#define LHCATALOG_QUERY_MAX_WRITE_TIME      0x00000020UL
+
+typedef struct _LHCATALOG_QUERY {
+    DWORD Flags;
+    LPCWSTR NameContains;
+    LPCWSTR PathPrefix;
+    DWORD RequiredAttributes;
+    DWORD ExcludedAttributes;
+    ULONGLONG MinimumSize;
+    ULONGLONG MaximumSize;
+    FILETIME MinimumLastWriteTime;
+    FILETIME MaximumLastWriteTime;
+} LHCATALOG_QUERY, *PLHCATALOG_QUERY;
+
 LHCATALOG_API BOOL WINAPI LhCatalogGetEntry(LPCWSTR Path, PLHCATALOG_ENTRY Entry);
 LHCATALOG_API DWORD WINAPI LhCatalogEnumerateDirectory(LPCWSTR Directory, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context);
 LHCATALOG_API BOOL WINAPI LhCatalogStoreAppend(LPCWSTR StorePath, const LHCATALOG_ENTRY *Entry);
@@ -41,6 +61,8 @@ LHCATALOG_API BOOL WINAPI LhCatalogPruneDirectory(LPCWSTR StorePath, LPCWSTR Dir
 LHCATALOG_API BOOL WINAPI LhCatalogWatchDirectory(LPCWSTR StorePath, LPCWSTR Directory, HANDLE StopEvent, BOOL Recursive);
 /* Case-insensitive substring search over stored entry names and paths. */
 LHCATALOG_API DWORD WINAPI LhCatalogSearchStore(LPCWSTR StorePath, LPCWSTR SearchText, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context);
+/* Structured metadata query; returns the number of matching records. */
+LHCATALOG_API DWORD WINAPI LhCatalogQueryStore(LPCWSTR StorePath, const LHCATALOG_QUERY *Query, LHCATALOG_ENUM_CALLBACK Callback, PVOID Context);
 #ifdef __cplusplus
 }
 #endif
