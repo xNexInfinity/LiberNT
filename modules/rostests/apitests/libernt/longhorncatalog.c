@@ -19,6 +19,7 @@ typedef struct _LHCATALOG_ENTRY {
     DWORD Attributes;
     BOOL IsDirectory;
 } LHCATALOG_ENTRY;
+#pragma pack(pop)
 typedef struct _LHCATALOG_QUERY {
     DWORD Flags;
     LPCWSTR NameContains;
@@ -30,7 +31,6 @@ typedef struct _LHCATALOG_QUERY {
     FILETIME MinimumLastWriteTime;
     FILETIME MaximumLastWriteTime;
 } LHCATALOG_QUERY;
-#pragma pack(pop)
 
 typedef BOOL (WINAPI *PFN_STORE_APPEND)(LPCWSTR, const LHCATALOG_ENTRY *);
 typedef DWORD (WINAPI *PFN_ENUM_STORE)(LPCWSTR, BOOL (CALLBACK *)(const LHCATALOG_ENTRY *, PVOID), PVOID);
