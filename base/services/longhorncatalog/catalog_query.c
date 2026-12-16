@@ -33,6 +33,27 @@ LhQueryContains(LPCWSTR Text, LPCWSTR Needle)
 }
 
 static BOOL
+LhQueryExtensionMatches(const LHCATALOG_ENTRY *Entry, LPCWSTR Extension)
+{
+    LPCWSTR Dot = NULL;
+    LPCWSTR Character;
+    DWORD ExtensionLength;
+    if (!Extension || !Extension[0])
+        return TRUE;
+    if (Entry->IsDirectory)
+        return FALSE;
+    for (Character = Entry->Name; *Character; ++Character)
+        if (*Character == L'.')
+            Dot = Character;
+    if (!Dot || Dot == Entry->Name)
+        return FALSE;
+    ExtensionLength = (DWORD)lstrlenW(Extension);
+    if (Extension[0] != L'.')
+        return FALSE;
+    return CompareStringOrdinal(Dot, -1, Extension, ExtensionLength, TRUE) == CSTR_EQUAL;
+}
+
+static BOOL
 LhQueryPathPrefix(LPCWSTR Path, LPCWSTR Prefix)
 {
     DWORD Length;
@@ -68,6 +89,7 @@ LhQueryMatch(const LHCATALOG_ENTRY *Entry, const LHCATALOG_QUERY *Query)
         !(KindFlags & LHCATALOG_QUERY_INCLUDE_FILES))
         return FALSE;
     if (!LhQueryContains(Entry->Name, Query->NameContains) ||
+        !LhQueryExtensionMatches(Entry, Query->Extension) ||
         !LhQueryPathPrefix(Entry->Path, Query->PathPrefix))
         return FALSE;
     if ((Entry->Attributes & Query->RequiredAttributes) !=
