@@ -45,11 +45,9 @@ LhQueryExtensionMatches(const LHCATALOG_ENTRY *Entry, LPCWSTR Extension)
     for (Character = Entry->Name; *Character; ++Character)
         if (*Character == L'.')
             Dot = Character;
-    if (!Dot || Dot == Entry->Name)
+    if (!Dot)
         return FALSE;
     ExtensionLength = (DWORD)lstrlenW(Extension);
-    if (Extension[0] != L'.')
-        return FALSE;
     return CompareStringOrdinal(Dot, -1, Extension, ExtensionLength, TRUE) == CSTR_EQUAL;
 }
 
@@ -134,13 +132,27 @@ LhCatalogQueryStore(LPCWSTR StorePath,
     DWORD Result;
 
     if (!StorePath || !StorePath[0] || !Query || !Callback ||
+        (Query->Flags & ~(LHCATALOG_QUERY_INCLUDE_FILES |
+                          LHCATALOG_QUERY_INCLUDE_DIRECTORIES |
+                          LHCATALOG_QUERY_MIN_SIZE |
+                          LHCATALOG_QUERY_MAX_SIZE |
+                          LHCATALOG_QUERY_MIN_WRITE_TIME |
+                          LHCATALOG_QUERY_MAX_WRITE_TIME)) ||
+        (Query->RequiredAttributes & Query->ExcludedAttributes) ||
         ((Query->Flags & LHCATALOG_QUERY_MIN_SIZE) &&
          (Query->Flags & LHCATALOG_QUERY_MAX_SIZE) &&
          Query->MinimumSize > Query->MaximumSize) ||
         ((Query->Flags & LHCATALOG_QUERY_MIN_WRITE_TIME) &&
          (Query->Flags & LHCATALOG_QUERY_MAX_WRITE_TIME) &&
          CompareFileTime(&Query->MinimumLastWriteTime,
-                         &Query->MaximumLastWriteTime) > 0))
+                         &Query->MaximumLastWriteTime) > 0) ||
+        (Query->PathPrefix &&
+         lstrlenW(Query->PathPrefix) >= LHCATALOG_PATH_MAX) ||
+        (Query->Extension &&
+         (Query->Extension[0] != L'.' ||
+          Query->Extension[1] == UNICODE_NULL ||
+          lstrlenW(Query->Extension) >= LHCATALOG_NAME_MAX ||
+          wcspbrk(Query->Extension, L"\\/::*?\"<>|") != NULL)))
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return (DWORD)-1;
