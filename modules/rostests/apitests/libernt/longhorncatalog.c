@@ -294,6 +294,27 @@ func_longhorncatalog(void)
        "Directory-only query should return one directory\n");
     ok(QueryCount == 1, "Directory query callback saw %lu entries\n", QueryCount);
 
+    Query.Flags = 0x80000000UL;
+    SetLastError(ERROR_SUCCESS);
+    ok(QueryStore(StorePath, &Query, CountEntry, &QueryCount) == (DWORD)-1 &&
+       GetLastError() == ERROR_INVALID_PARAMETER,
+       "Unknown query flags should be rejected\n");
+
+    Query.Flags = LHCATALOG_QUERY_INCLUDE_FILES;
+    Query.Extension = L"tmp";
+    SetLastError(ERROR_SUCCESS);
+    ok(QueryStore(StorePath, &Query, CountEntry, &QueryCount) == (DWORD)-1 &&
+       GetLastError() == ERROR_INVALID_PARAMETER,
+       "Extensions without a leading dot should be rejected\n");
+
+    Query.Extension = NULL;
+    Query.RequiredAttributes = FILE_ATTRIBUTE_HIDDEN;
+    Query.ExcludedAttributes = FILE_ATTRIBUTE_HIDDEN;
+    SetLastError(ERROR_SUCCESS);
+    ok(QueryStore(StorePath, &Query, CountEntry, &QueryCount) == (DWORD)-1 &&
+       GetLastError() == ERROR_INVALID_PARAMETER,
+       "Conflicting required and excluded attributes should be rejected\n");
+
     ok(StoreRemove(StorePath, NestedEntry.Path),
        "Could not remove nested entry from catalog: %lu\n", GetLastError());
     SearchCount = 0;
