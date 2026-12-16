@@ -12,7 +12,7 @@ Independent metadata catalog component for LiberNT. It uses Win32 filesystem API
 - `LhCatalogEnumerateStore`: enumerate validated persistent records.
 - `LhCatalogSearchStore`: case-insensitive substring search over names and paths.
 
-- `LhCatalogQueryStore`: filter records by name substring, path prefix, file/directory kind, required or excluded attributes, inclusive size bounds, and inclusive last-write-time bounds. Query fields are opt-in through flags; an unset file-kind mask includes both files and directories.
+- `LhCatalogQueryStore`: filter records by name substring, exact file extension, path prefix, file/directory kind, required or excluded attributes, inclusive size bounds, and inclusive last-write-time bounds. Query fields are opt-in through flags; an unset file-kind mask includes both files and directories.
 
 Example query:
 ```c
