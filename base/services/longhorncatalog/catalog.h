@@ -37,6 +37,7 @@ typedef BOOL (CALLBACK *LHCATALOG_ENUM_CALLBACK)(const LHCATALOG_ENTRY *, PVOID)
 typedef struct _LHCATALOG_QUERY {
     DWORD Flags;
     LPCWSTR NameContains;
+    LPCWSTR Extension;
     LPCWSTR PathPrefix;
     DWORD RequiredAttributes;
     DWORD ExcludedAttributes;
