@@ -23,6 +23,7 @@ typedef struct _LHCATALOG_ENTRY {
 typedef struct _LHCATALOG_QUERY {
     DWORD Flags;
     LPCWSTR NameContains;
+    LPCWSTR Extension;
     LPCWSTR PathPrefix;
     DWORD RequiredAttributes;
     DWORD ExcludedAttributes;
@@ -275,7 +276,8 @@ func_longhorncatalog(void)
 
     ZeroMemory(&Query, sizeof(Query));
     Query.Flags = LHCATALOG_QUERY_INCLUDE_FILES | LHCATALOG_QUERY_MIN_SIZE;
-    Query.NameContains = L".tmp";
+    Query.NameContains = NULL;
+    Query.Extension = L".tmp";
     Query.PathPrefix = WorkDir;
     Query.MinimumSize = 10;
     QueryCount = 0;
@@ -285,6 +287,7 @@ func_longhorncatalog(void)
 
     Query.Flags = LHCATALOG_QUERY_INCLUDE_DIRECTORIES;
     Query.NameContains = NULL;
+    Query.Extension = NULL;
     Query.MinimumSize = 0;
     QueryCount = 0;
     ok(QueryStore(StorePath, &Query, CountEntry, &QueryCount) == 1,
